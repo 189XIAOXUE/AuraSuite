@@ -8,6 +8,7 @@ Thumbs.db
 # 构建产物
 Artifacts/
 release/
+release-v*/
 *.zip
 *.asar
 
