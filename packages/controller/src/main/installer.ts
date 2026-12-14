@@ -1,0 +1,256 @@
+import * as fs from "fs";
+import * as path from "path";
+import {
+  CONTROLLER_INSTALL,
+  type InstallStatus,
+  type InstallResult,
+  type InstallProgress,
+} from "@aurasuite/shared";
+
+/**
+ * 安装引擎 (tools/installer, TS)。
+ *
+ * 与 manifest 同样的理由: 跨包 require 源码会破坏 controller 的 rootDir
+ * 约束, esbuild 打包又会静态内联。这里用运行时 require 从已编译的
+ * dist 取用 —— tools/installer 会被单独 tsc 编译, 产物路径固定。
+ */
+interface InstallerModule {
+  detectTarget(root?: string): TargetLayout | null;
+  install(opts: {
+    payloadDir: string;
+    target: TargetLayout;
+    restartAfter?: boolean;
+    killProcessesFirst?: boolean;
+    onProgress?: (percent: number, step: string) => void;
+  }): Promise<{
+    ok: boolean;
+    firstInstall: boolean;
+    killedProcesses: number;
+    backupPath: string;
+    elapsedMs: number;
+  }>;
+  uninstall(
+    target: TargetLayout,
+    onProgress?: (percent: number, step: string) => void
+  ): Promise<{
+    ok: boolean;
+    firstInstall: boolean;
+    killedProcesses: number;
+    backupPath: string;
+    elapsedMs: number;
+  }>;
+  checkStatus(target: TargetLayout): Promise<{
+    installed: boolean;
+    hasBackup: boolean;
+    targetRunning: boolean;
+    payloadPresent: boolean;
+  }>;
+  InstallError: new (message: string, exitCode?: number) => Error & {
+    exitCode?: number;
+  };
+}
+
+interface TargetLayout {
+  assistantDir: string;
+  resourcesDir: string;
+  asarPath: string;
+  unpackedDir: string;
+}
+
+const installerModule = ((): InstallerModule => {
+  const candidates = [
+    path.join(__dirname, "..", "..", "..", "..", "tools", "installer", "dist"),
+    path.join(process.resourcesPath ?? "", "installer"),
+  ];
+  // eslint-disable-next-line no-eval
+  const dynamicRequire = eval("require") as NodeRequire;
+  let lastError: unknown = null;
+  for (const dir of candidates) {
+    try {
+      const detect = dynamicRequire(path.join(dir, "detect.js"));
+      const install = dynamicRequire(path.join(dir, "install.js"));
+      return {
+        detectTarget: detect.detectTarget,
+        install: install.install,
+        uninstall: install.uninstall,
+        checkStatus: install.checkStatus,
+        InstallError: install.InstallError,
+      };
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  console.error("[AuraSuite] 载入安装引擎失败:", lastError);
+  throw new Error("安装引擎不可用");
+})();
+
+/**
+ * 安装管理 —— 控制器的本地安装能力。
+ *
+ * 载荷来源: 打包后位于 resources/payload (electron-builder 的 extraResources),
+ * 开发态位于 packages/payload/src。
+ */
+
+export interface InstallManagerDeps {
+  /** 载荷目录 */
+  payloadDir: string;
+  /** 探测根目录 (默认为希沃管家服务目录) */
+  detectRoot?: string;
+  /** 进度回调 */
+  onProgress?: (p: InstallProgress) => void;
+}
+
+/** 定位载荷目录: 优先打包态 resources/payload, 回退开发态 */
+export function resolvePayloadDir(): string {
+  const candidates = [
+    path.join(process.resourcesPath ?? "", "payload"),
+    path.join(__dirname, "..", "..", "..", "..", "payload", "src"),
+    path.join(__dirname, "..", "..", "..", "..", "..", "packages", "payload", "src"),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(path.join(candidate, "core"))) return candidate;
+    } catch {
+      // 继续
+    }
+  }
+  return candidates[0];
+}
+
+export class InstallManager {
+  private readonly payloadDir: string;
+  private readonly detectRoot: string | undefined;
+  private readonly onProgress: ((p: InstallProgress) => void) | undefined;
+
+  constructor(deps: InstallManagerDeps) {
+    this.payloadDir = deps.payloadDir;
+    this.detectRoot = deps.detectRoot;
+    this.onProgress = deps.onProgress;
+  }
+
+  /** 探测目标 */
+  detect(): TargetLayout | null {
+    return installerModule.detectTarget(this.detectRoot);
+  }
+
+  /** 查询安装状态 */
+  async status(): Promise<InstallStatus> {
+    const target = this.detect();
+    if (!target) {
+      return {
+        installed: false,
+        hasBackup: false,
+        targetRunning: false,
+        targetPath: "",
+        targetFound: false,
+      };
+    }
+
+    const st = await installerModule.checkStatus(target);
+    return {
+      installed: st.installed,
+      hasBackup: st.hasBackup,
+      targetRunning: st.targetRunning,
+      targetPath: target.resourcesDir,
+      targetFound: true,
+    };
+  }
+
+  /** 执行安装 */
+  async install(): Promise<InstallResult> {
+    const target = this.detect();
+    if (!target) {
+      return {
+        ok: false,
+        firstInstall: false,
+        killedProcesses: 0,
+        backupPath: "",
+        elapsedMs: 0,
+        error: "未找到希沃管家安装目录",
+        exitCode: 3,
+      };
+    }
+
+    try {
+      const result = await installerModule.install({
+        payloadDir: this.payloadDir,
+        target,
+        onProgress: (percent, step) =>
+          this.onProgress?.({ percent, step }),
+      });
+      return result;
+    } catch (err) {
+      const exitCode =
+        err instanceof installerModule.InstallError ? err.exitCode : 1;
+      return {
+        ok: false,
+        firstInstall: false,
+        killedProcesses: 0,
+        backupPath: "",
+        elapsedMs: 0,
+        error: (err as Error).message,
+        exitCode,
+      };
+    }
+  }
+
+  /** 执行卸载 (还原原版 asar) */
+  async uninstall(): Promise<InstallResult> {
+    const target = this.detect();
+    if (!target) {
+      return {
+        ok: false,
+        firstInstall: false,
+        killedProcesses: 0,
+        backupPath: "",
+        elapsedMs: 0,
+        error: "未找到希沃管家安装目录",
+        exitCode: 3,
+      };
+    }
+
+    try {
+      const result = await installerModule.uninstall(target, (percent, step) =>
+        this.onProgress?.({ percent, step })
+      );
+      return result;
+    } catch (err) {
+      const exitCode =
+        err instanceof installerModule.InstallError ? err.exitCode : 1;
+      return {
+        ok: false,
+        firstInstall: false,
+        killedProcesses: 0,
+        backupPath: "",
+        elapsedMs: 0,
+        error: (err as Error).message,
+        exitCode,
+      };
+    }
+  }
+}
+
+/** IPC 处理工厂 */
+export function createInstallHandlers(manager: InstallManager) {
+  return {
+    [CONTROLLER_INSTALL.DETECT]: async (): Promise<{
+      found: boolean;
+      path: string;
+    }> => {
+      const target = manager.detect();
+      return {
+        found: target !== null,
+        path: target?.resourcesDir ?? "",
+      };
+    },
+
+    [CONTROLLER_INSTALL.STATUS]: async (): Promise<InstallStatus> =>
+      manager.status(),
+
+    [CONTROLLER_INSTALL.INSTALL]: async (): Promise<InstallResult> =>
+      manager.install(),
+
+    [CONTROLLER_INSTALL.UNINSTALL]: async (): Promise<InstallResult> =>
+      manager.uninstall(),
+  };
+}

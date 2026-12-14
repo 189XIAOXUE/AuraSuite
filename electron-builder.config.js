@@ -30,6 +30,7 @@ module.exports = {
     "preload/**/*",
     "renderer/**/*",
     "manifest/**/*",
+    "installer/**/*",
     "payload-default.json",
     "package.json",
     "!**/*.map",
@@ -39,6 +40,12 @@ module.exports = {
     {
       from: "packages/payload/src",
       to: "payload",
+      filter: ["**/*"],
+    },
+    // 安装引擎 (控制器运行时 require 装载)
+    {
+      from: "packages/controller/dist/installer",
+      to: "installer",
       filter: ["**/*"],
     },
     // 许可证必须随二进制分发 (GPL-3.0 要求)

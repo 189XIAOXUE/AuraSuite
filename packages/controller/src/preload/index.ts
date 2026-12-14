@@ -2,11 +2,15 @@ import { contextBridge, ipcRenderer } from "electron";
 import {
   AURASUITE_VERSION,
   CONTROLLER_TO_PAYLOAD,
+  CONTROLLER_INSTALL,
   PAYLOAD_TO_CONTROLLER,
   type FeatureManifest,
   type AuditRecord,
   type TargetStatus,
   type AuraConfig,
+  type InstallStatus,
+  type InstallResult,
+  type InstallProgress,
 } from "@aurasuite/shared";
 
 /**
@@ -53,6 +57,35 @@ const api = {
   /** 取目标 (希沃管家 + Aikari) 状态 */
   getTargetStatus: (): Promise<TargetStatus> =>
     ipcRenderer.invoke(CONTROLLER_TO_PAYLOAD.GET_TARGET_STATUS),
+
+  // -------------------------------------------------------------- 安装管理
+
+  /** 探测希沃管家安装目录 */
+  detectTarget: (): Promise<{ found: boolean; path: string }> =>
+    ipcRenderer.invoke(CONTROLLER_INSTALL.DETECT),
+
+  /** 查询安装状态 */
+  getInstallStatus: (): Promise<InstallStatus> =>
+    ipcRenderer.invoke(CONTROLLER_INSTALL.STATUS),
+
+  /** 安装 (注入载荷到希沃管家) */
+  install: (): Promise<InstallResult> =>
+    ipcRenderer.invoke(CONTROLLER_INSTALL.INSTALL),
+
+  /** 卸载 (还原原版 asar) */
+  uninstall: (): Promise<InstallResult> =>
+    ipcRenderer.invoke(CONTROLLER_INSTALL.UNINSTALL),
+
+  /** 订阅安装进度 */
+  onInstallProgress: (
+    handler: (p: InstallProgress) => void
+  ): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, data: InstallProgress) =>
+      handler(data);
+    ipcRenderer.on(CONTROLLER_INSTALL.PROGRESS, listener);
+    return () =>
+      ipcRenderer.removeListener(CONTROLLER_INSTALL.PROGRESS, listener);
+  },
 
   /** 订阅载荷侧事件 */
   on: (

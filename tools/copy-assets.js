@@ -49,6 +49,19 @@ const PAYLOAD_FILES = [
   },
 ];
 
+/**
+ * 安装引擎 (TS 编译产物) → controller/dist/installer/
+ *
+ * 控制器通过运行时 require 装载它 (见 packages/controller/src/main/installer.ts)。
+ * 跨包直接 import 源码会破坏 controller 的 rootDir 约束, 因此走复制。
+ */
+const INSTALLER_DIST = [
+  {
+    from: path.join(ROOT, "tools", "installer", "dist"),
+    to: path.join(ROOT, "packages", "controller", "dist", "installer"),
+  },
+];
+
 let copied = 0;
 
 for (const target of TARGETS) {
@@ -115,6 +128,33 @@ for (const file of PAYLOAD_FILES) {
   copied += 1;
   console.log(
     `[assets] ${path.relative(ROOT, file.from)} -> ${path.relative(ROOT, file.to)}`
+  );
+}
+
+for (const mod of INSTALLER_DIST) {
+  if (!fs.existsSync(mod.from)) {
+    console.warn(`[assets] 跳过 (不存在): ${path.relative(ROOT, mod.from)}`);
+    continue;
+  }
+  fs.mkdirSync(mod.to, { recursive: true });
+
+  const walk = (src, out) => {
+    for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+      const s = path.join(src, entry.name);
+      const o = path.join(out, entry.name);
+      if (entry.isDirectory()) {
+        fs.mkdirSync(o, { recursive: true });
+        walk(s, o);
+      } else if (entry.isFile()) {
+        fs.copyFileSync(s, o);
+        copied += 1;
+      }
+    }
+  };
+
+  walk(mod.from, mod.to);
+  console.log(
+    `[assets] ${path.relative(ROOT, mod.from)} -> ${path.relative(ROOT, mod.to)}`
   );
 }
 

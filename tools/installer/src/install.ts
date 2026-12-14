@@ -1,0 +1,358 @@
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import { extractAsar, createAsar } from "./asar";
+import { patchMainJsSource } from "./patch";
+import {
+  TARGET_ASAR_NAME,
+  ASAR_BACKUP_NAME,
+  PAYLOAD_DIR_NAME,
+  HOOK_ENTRY,
+  PRELOAD_ENTRY,
+  ZERON_ENTRY,
+  TARGET_PROCESS_NAMES,
+} from "./constants";
+import { killProcesses, waitForExit, launchTarget, listProcesses } from "./process";
+import type { TargetLayout } from "./detect";
+
+/**
+ * 安装引擎 —— 把 AuraSuite 载荷注入希沃管家。
+ *
+ * 流程 (与上游 Python 版 install_manager 语义一致):
+ *   1. 探测目标目录, 校验 app.asar 存在
+ *   2. 结束希沃管家进程 (app.asar 被占用时无法替换)
+ *   3. 备份原版 app.asar → app.asar.bak (仅首次)
+ *   4. 解包 app.asar → 临时目录
+ *   5. patch main.js (四处锚点) + 拷贝 core 三件套到 asar 根
+ *   6. 拷贝 payload 到 resources/aura/
+ *   7. 重新打包 → 替换 app.asar
+ *   8. 置空 Verify.json (避免管家因校验数据异常而异常)
+ *   9. 重启管家
+ *
+ * 每步失败都抛 InstallError, 带上游一致的退出码语义。
+ */
+
+export type ExitCode =
+  | 0
+  | 1
+  | 2
+  | 3
+  | 4
+  | 5
+  | 6
+  | 7;
+
+export class InstallError extends Error {
+  constructor(
+    message: string,
+    readonly exitCode: ExitCode = 1
+  ) {
+    super(message);
+    this.name = "InstallError";
+  }
+}
+
+/** 安装进度回调 */
+export type ProgressCallback = (
+  progress: number,
+  step: string
+) => void;
+
+export interface InstallOptions {
+  /** 载荷目录 (含 core/ 与 aura/ 子目录), 通常是 resources/payload */
+  payloadDir: string;
+  /** 目标探测结果 */
+  target: TargetLayout;
+  /** 是否在安装后重启管家 */
+  restartAfter?: boolean;
+  /** 是否结束管家进程 */
+  killProcessesFirst?: boolean;
+  onProgress?: ProgressCallback;
+}
+
+export interface InstallResult {
+  ok: boolean;
+  /** 是否为首次安装 (创建了备份) */
+  firstInstall: boolean;
+  /** 被结束的进程数 */
+  killedProcesses: number;
+  /** 备份文件路径 */
+  backupPath: string;
+  /** 安装耗时 (毫秒) */
+  elapsedMs: number;
+}
+
+/** 载荷目录结构: payloadDir/core/{hook,preload,zeron}.js + payloadDir/aura/** */
+function resolvePayloadSources(payloadDir: string): {
+  coreDir: string;
+  auraDir: string;
+} {
+  const coreDir = path.join(payloadDir, "core");
+  const auraDir = path.join(payloadDir, "aura");
+
+  if (!fs.existsSync(coreDir)) {
+    throw new InstallError(`载荷缺少 core 目录: ${coreDir}`, 6);
+  }
+  if (!fs.existsSync(auraDir)) {
+    throw new InstallError(`载荷缺少 aura 目录: ${auraDir}`, 6);
+  }
+
+  for (const entry of [HOOK_ENTRY, PRELOAD_ENTRY, ZERON_ENTRY]) {
+    if (!fs.existsSync(path.join(coreDir, entry))) {
+      throw new InstallError(`载荷缺少注入入口: ${entry}`, 6);
+    }
+  }
+
+  return { coreDir, auraDir };
+}
+
+/** 递归复制目录 */
+function copyDir(src: string, dest: string): void {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, entry.name);
+    const d = path.join(dest, entry.name);
+    if (entry.isDirectory()) {
+      copyDir(s, d);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(s, d);
+    }
+  }
+}
+
+/** 递归删除目录 */
+function removeDir(dir: string): void {
+  try {
+    if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // 忽略: 临时目录残留不影响功能
+  }
+}
+
+/**
+ * 执行安装。
+ */
+export async function install(options: InstallOptions): Promise<InstallResult> {
+  const started = Date.now();
+  const { payloadDir, target } = options;
+  const progress = options.onProgress ?? (() => {});
+
+  const report = (pct: number, step: string): void => progress(pct, step);
+
+  // ---- 1. 校验 ----
+  report(5, "校验载荷与目标");
+  const { coreDir, auraDir } = resolvePayloadSources(payloadDir);
+
+  if (!fs.existsSync(target.asarPath)) {
+    throw new InstallError(`目标 asar 不存在: ${target.asarPath}`, 3);
+  }
+
+  // ---- 2. 结束进程 ----
+  let killed = 0;
+  if (options.killProcessesFirst !== false) {
+    report(15, "结束希沃管家进程");
+    killed = await killProcesses(TARGET_PROCESS_NAMES);
+    const exited = await waitForExit(TARGET_PROCESS_NAMES, 30000);
+    if (!exited) {
+      throw new InstallError(
+        "希沃管家进程未能退出, 请手动关闭后重试",
+        6
+      );
+    }
+  }
+
+  // ---- 3. 备份 ----
+  report(25, "备份原版 asar");
+  const backupPath = path.join(target.resourcesDir, ASAR_BACKUP_NAME);
+  let firstInstall = false;
+  if (!fs.existsSync(backupPath)) {
+    fs.copyFileSync(target.asarPath, backupPath);
+    firstInstall = true;
+  }
+
+  // ---- 4. 解包 ----
+  report(35, "解包 app.asar");
+  const tempRoot = path.join(
+    os.tmpdir(),
+    `AuraSuite-Install-${Date.now()}`
+  );
+  const extractDir = path.join(tempRoot, "asar");
+  const patchedAsar = path.join(tempRoot, "app-patched.asar");
+
+  try {
+    extractAsar(target.asarPath, extractDir);
+
+    // ---- 5. patch main.js ----
+    report(50, "注入 main.js");
+    const mainJsPath = path.join(extractDir, "main.js");
+    if (!fs.existsSync(mainJsPath)) {
+      throw new InstallError("app.asar 中未找到 main.js", 6);
+    }
+
+    const source = fs.readFileSync(mainJsPath, "utf8");
+    const { content, report: patchReport } = patchMainJsSource(source);
+
+    if (!patchReport.ok) {
+      const failed = patchReport.anchors.filter((a) => !a.applied);
+      const detail = failed
+        .map((a) => `${a.id} (${a.desc}): ${a.error ?? "未知原因"}`)
+        .join("; ");
+      throw new InstallError(
+        `main.js 注入失败 —— 希沃管家版本可能已更新, 需适配新锚点。详情: ${detail}`,
+        1
+      );
+    }
+
+    fs.writeFileSync(mainJsPath, content, "utf8");
+
+    // ---- 6. 拷贝 core 三件套到 asar 根 ----
+    report(60, "写入注入入口");
+    for (const entry of [HOOK_ENTRY, PRELOAD_ENTRY, ZERON_ENTRY]) {
+      fs.copyFileSync(
+        path.join(coreDir, entry),
+        path.join(extractDir, entry)
+      );
+    }
+
+    // ---- 7. 重新打包 ----
+    report(70, "重新打包 app.asar");
+    createAsar(extractDir, patchedAsar);
+
+    // ---- 8. 拷贝 aura 到 resources ----
+    report(80, "释放功能载荷");
+    const targetAuraDir = path.join(target.resourcesDir, PAYLOAD_DIR_NAME);
+    removeDir(targetAuraDir);
+    copyDir(auraDir, targetAuraDir);
+
+    // ---- 9. 替换 asar ----
+    report(88, "替换 app.asar");
+    const originalAsar = path.join(target.resourcesDir, TARGET_ASAR_NAME);
+    const tempOld = path.join(tempRoot, "app.asar.old");
+    try {
+      fs.renameSync(originalAsar, tempOld);
+    } catch (err) {
+      throw new InstallError(
+        `无法移动原 app.asar (可能仍被占用): ${(err as Error).message}`,
+        6
+      );
+    }
+    try {
+      fs.copyFileSync(patchedAsar, originalAsar);
+    } catch (err) {
+      // 回滚: 把原版放回去
+      try {
+        fs.renameSync(tempOld, originalAsar);
+      } catch {
+        // 回滚也失败, 只能靠备份恢复
+      }
+      throw new InstallError(
+        `写入新 app.asar 失败: ${(err as Error).message}`,
+        6
+      );
+    }
+
+    // ---- 10. 置空 Verify.json ----
+    report(93, "置空校验数据");
+    const verifyPath = path.join(target.assistantDir, "Verify.json");
+    try {
+      if (fs.existsSync(verifyPath)) {
+        fs.writeFileSync(verifyPath, "[]", "utf8");
+      }
+    } catch {
+      // 置空失败不影响注入效果
+    }
+
+    // ---- 11. 重启 ----
+    if (options.restartAfter !== false) {
+      report(97, "重启希沃管家");
+      const exePath = path.join(target.assistantDir, "SeewoServiceAssistant.exe");
+      if (fs.existsSync(exePath)) {
+        await launchTarget(exePath);
+      }
+    }
+
+    report(100, "安装完成");
+    return {
+      ok: true,
+      firstInstall,
+      killedProcesses: killed,
+      backupPath,
+      elapsedMs: Date.now() - started,
+    };
+  } finally {
+    removeDir(tempRoot);
+  }
+}
+
+/**
+ * 卸载 —— 还原原版 app.asar 并清除载荷。
+ */
+export async function uninstall(
+  target: TargetLayout,
+  onProgress?: ProgressCallback
+): Promise<InstallResult> {
+  const started = Date.now();
+  const progress = onProgress ?? (() => {});
+
+  progress(10, "结束希沃管家进程");
+  const killed = await killProcesses(TARGET_PROCESS_NAMES);
+  await waitForExit(TARGET_PROCESS_NAMES, 30000);
+
+  progress(40, "还原原版 app.asar");
+  const backupPath = path.join(target.resourcesDir, ASAR_BACKUP_NAME);
+  const asarPath = path.join(target.resourcesDir, TARGET_ASAR_NAME);
+
+  if (!fs.existsSync(backupPath)) {
+    throw new InstallError("未找到原版备份, 无法还原", 6);
+  }
+  fs.copyFileSync(backupPath, asarPath);
+
+  progress(70, "清除功能载荷");
+  removeDir(path.join(target.resourcesDir, PAYLOAD_DIR_NAME));
+
+  progress(90, "重启希沃管家");
+  const exePath = path.join(target.assistantDir, "SeewoServiceAssistant.exe");
+  if (fs.existsSync(exePath)) {
+    await launchTarget(exePath);
+  }
+
+  progress(100, "卸载完成");
+  return {
+    ok: true,
+    firstInstall: false,
+    killedProcesses: killed,
+    backupPath,
+    elapsedMs: Date.now() - started,
+  };
+}
+
+/**
+ * 检查安装状态。
+ */
+export interface InstallStatus {
+  installed: boolean;
+  /** 已存在备份 (说明曾安装过) */
+  hasBackup: boolean;
+  /** 管家是否在运行 */
+  targetRunning: boolean;
+  /** 载荷目录是否存在 */
+  payloadPresent: boolean;
+}
+
+export async function checkStatus(
+  target: TargetLayout
+): Promise<InstallStatus> {
+  const running = await listProcesses(TARGET_PROCESS_NAMES);
+  return {
+    installed: fs.existsSync(
+      path.join(target.resourcesDir, PAYLOAD_DIR_NAME)
+    ),
+    hasBackup: fs.existsSync(
+      path.join(target.resourcesDir, ASAR_BACKUP_NAME)
+    ),
+    targetRunning: running.length > 0,
+    payloadPresent: fs.existsSync(
+      path.join(target.resourcesDir, PAYLOAD_DIR_NAME)
+    ),
+  };
+}

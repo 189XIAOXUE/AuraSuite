@@ -4,6 +4,7 @@ import * as path from "path";
 import {
   AURASUITE_VERSION,
   CONTROLLER_TO_PAYLOAD,
+  CONTROLLER_INSTALL,
   PAYLOAD_TO_CONTROLLER,
   type TargetStatus,
   type AuraConfig,
@@ -15,6 +16,11 @@ import {
   PAYLOAD_METHODS,
 } from "./bridge";
 import { ControllerChannel } from "./channel";
+import {
+  InstallManager,
+  createInstallHandlers,
+  resolvePayloadDir,
+} from "./installer";
 
 /**
  * AuraSuite 独立控制器主进程。
@@ -108,6 +114,21 @@ function registerIpc(): void {
       (handler as (arg?: unknown) => unknown)(payload)
     );
   }
+
+  // 安装管理
+  const installManager = new InstallManager({
+    payloadDir: resolvePayloadDir(),
+    onProgress: (p) => {
+      mainWindow?.webContents.send(CONTROLLER_INSTALL.PROGRESS, p);
+    },
+  });
+
+  const installHandlers = createInstallHandlers(installManager);
+  for (const [channelName, handler] of Object.entries(installHandlers)) {
+    ipcMain.handle(channelName, async (_event, payload: unknown) =>
+      (handler as (arg?: unknown) => unknown)(payload)
+    );
+  }
 }
 
 function createMainWindow(): BrowserWindow {
@@ -197,18 +218,48 @@ function bootstrap(): void {
       // 冒烟模式: 渲染完成后截图并退出, 供 CI / 本地验证使用。
       if (process.env.AURASUITE_SMOKE_SHOT) {
         const target = process.env.AURASUITE_SMOKE_SHOT;
+        // AURASUITE_SMOKE_NAV = 先点击侧边栏中含此文本的按钮, 再截图。
+        // 用于验证特定页面的渲染 (如"安装管理")。
+        const nav = process.env.AURASUITE_SMOKE_NAV;
         mainWindow.webContents.once("did-finish-load", () => {
           setTimeout(() => {
+            const doCapture = (): void => {
+              void mainWindow?.webContents
+                .capturePage()
+                .then((image) => {
+                  fs.writeFileSync(target, image.toPNG());
+                  console.log(`[smoke] screenshot saved: ${target}`);
+                  app.quit();
+                })
+                .catch((err: unknown) => {
+                  console.error("[smoke] screenshot failed:", err);
+                  app.quit();
+                });
+            };
+
+            if (!nav) {
+              doCapture();
+              return;
+            }
+
             void mainWindow?.webContents
-              .capturePage()
-              .then((image) => {
-                fs.writeFileSync(target, image.toPNG());
-                console.log(`[smoke] screenshot saved: ${target}`);
-                app.quit();
+              .executeJavaScript(
+                `(() => {
+                   const btns = Array.from(document.querySelectorAll("#sidebar button"));
+                   const t = btns.find((b) => b.textContent.includes(${JSON.stringify(
+                     nav
+                   )}));
+                   if (t) { t.click(); return "clicked"; }
+                   return "not-found:" + btns.map((b) => b.textContent).join("|");
+                 })()`
+              )
+              .then((result) => {
+                console.log(`[smoke] nav(${nav}): ${result}`);
+                setTimeout(doCapture, 900);
               })
               .catch((err: unknown) => {
-                console.error("[smoke] screenshot failed:", err);
-                app.quit();
+                console.error("[smoke] nav failed:", err);
+                doCapture();
               });
           }, 800);
         });

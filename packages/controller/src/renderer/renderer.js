@@ -49,9 +49,13 @@ async function probeTarget() {
 // 功能清单
 // ---------------------------------------------------------------------------
 
+/** 特殊分类 id —— 安装管理不属于 manifest 的功能分类 */
+const INSTALL_CATEGORY = "__install__";
+
 /** @type {{categories: any[], features: any[]}} */
 let manifest = { categories: [], features: [] };
 let activeCategory = "";
+let installState = null;
 
 function renderSidebar() {
   const sidebar = $("sidebar");
@@ -68,12 +72,74 @@ function renderSidebar() {
     });
     sidebar.appendChild(btn);
   }
+
+  // 安装管理固定在末尾
+  const installBtn = el("button", "", "安装管理");
+  installBtn.setAttribute("aria-current", String(activeCategory === INSTALL_CATEGORY));
+  installBtn.addEventListener("click", () => {
+    activeCategory = INSTALL_CATEGORY;
+    renderSidebar();
+    renderContent();
+  });
+  sidebar.appendChild(installBtn);
+}
+
+function renderFeatureRow(feature) {
+  const row = el("div", "feature");
+  if (!feature.state.enabled) row.classList.add("disabled");
+
+  const info = el("div", "feature-info");
+  info.appendChild(el("div", "feature-name", feature.name));
+  info.appendChild(el("div", "feature-desc", feature.description));
+  if (feature.state.missingRequires.length > 0) {
+    info.appendChild(
+      el(
+        "div",
+        "feature-desc",
+        "需要先开启: " + feature.state.missingRequires.join(", ")
+      )
+    );
+  }
+  if (feature.state.missing) {
+    info.appendChild(el("div", "feature-desc", "配置中缺失该项, 正在使用默认值"));
+  }
+  row.appendChild(info);
+
+  if (feature.type === "switch") {
+    const wrap = el("label", "switch");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = Boolean(feature.state.value);
+    input.disabled = !feature.state.enabled;
+    input.addEventListener("change", async () => {
+      const ok = await api.setFeature(feature.id, input.checked);
+      if (!ok) {
+        input.checked = !input.checked;
+        setText("status-text", "保存失败: " + feature.name);
+        return;
+      }
+      setText("status-text", "已保存: " + feature.name);
+      await reloadManifest();
+    });
+    wrap.appendChild(input);
+    wrap.appendChild(el("span"));
+    row.appendChild(wrap);
+  } else {
+    row.appendChild(el("div", "feature-value", String(feature.state.value)));
+  }
+
+  return row;
 }
 
 function renderContent() {
   const content = $("content");
   if (!content) return;
   content.textContent = "";
+
+  if (activeCategory === INSTALL_CATEGORY) {
+    renderInstallPanel(content);
+    return;
+  }
 
   const cat = manifest.categories.find((c) => c.id === activeCategory);
   if (!cat) {
@@ -84,53 +150,171 @@ function renderContent() {
   content.appendChild(el("h2", "", cat.name));
 
   for (const feature of cat.features) {
-    const row = el("div", "feature");
-    if (!feature.state.enabled) row.classList.add("disabled");
-
-    const info = el("div", "feature-info");
-    info.appendChild(el("div", "feature-name", feature.name));
-    info.appendChild(el("div", "feature-desc", feature.description));
-    if (feature.state.missingRequires.length > 0) {
-      info.appendChild(
-        el(
-          "div",
-          "feature-desc",
-          "需要先开启: " + feature.state.missingRequires.join(", ")
-        )
-      );
-    }
-    if (feature.state.missing) {
-      info.appendChild(el("div", "feature-desc", "配置中缺失该项, 正在使用默认值"));
-    }
-    row.appendChild(info);
-
-    if (feature.type === "switch") {
-      const wrap = el("label", "switch");
-      const input = document.createElement("input");
-      input.type = "checkbox";
-      input.checked = Boolean(feature.state.value);
-      input.disabled = !feature.state.enabled;
-      input.addEventListener("change", async () => {
-        const ok = await api.setFeature(feature.id, input.checked);
-        if (!ok) {
-          input.checked = !input.checked;
-          setText("status-text", "保存失败: " + feature.name);
-          return;
-        }
-        setText("status-text", "已保存: " + feature.name);
-        await reloadManifest();
-      });
-      wrap.appendChild(input);
-      wrap.appendChild(el("span"));
-      row.appendChild(wrap);
-    } else {
-      const value = el("div", "feature-value", String(feature.state.value));
-      row.appendChild(value);
-    }
-
-    content.appendChild(row);
+    content.appendChild(renderFeatureRow(feature));
   }
 }
+
+// ---------------------------------------------------------------------------
+// 安装管理
+// ---------------------------------------------------------------------------
+
+function renderInstallPanel(content) {
+  content.appendChild(el("h2", "", "安装管理"));
+
+  const st = installState;
+  if (!st) {
+    content.appendChild(el("p", "placeholder", "正在探测希沃管家…"));
+    return;
+  }
+
+  const card = el("div", "feature");
+  const info = el("div", "feature-info");
+  info.appendChild(
+    el(
+      "div",
+      "feature-name",
+      st.targetFound ? "已找到希沃管家" : "未找到希沃管家"
+    )
+  );
+  info.appendChild(
+    el(
+      "div",
+      "feature-desc",
+      st.targetFound
+        ? "安装目录: " + st.targetPath
+        : "请确认已安装希沃管家, 或检查安装路径是否正确"
+    )
+  );
+  info.appendChild(
+    el(
+      "div",
+      "feature-desc",
+      "注入状态: " +
+        (st.installed ? "已注入" : "未注入") +
+        " · 原版备份: " +
+        (st.hasBackup ? "存在" : "无") +
+        " · 管家进程: " +
+        (st.targetRunning ? "运行中" : "未运行")
+    )
+  );
+  card.appendChild(info);
+  content.appendChild(card);
+
+  // 进度条
+  const progressBox = el("div", "progress-box");
+  progressBox.id = "install-progress";
+  progressBox.style.display = "none";
+  const bar = el("div", "progress-bar");
+  const fill = el("div", "progress-fill");
+  fill.id = "progress-fill";
+  bar.appendChild(fill);
+  progressBox.appendChild(bar);
+  const stepText = el("div", "feature-desc", "");
+  stepText.id = "progress-step";
+  progressBox.appendChild(stepText);
+  content.appendChild(progressBox);
+
+  // 操作按钮
+  const actions = el("div", "actions");
+
+  const installBtn = el(
+    "button",
+    "primary",
+    st.installed ? "重新安装" : "安装到希沃管家"
+  );
+  installBtn.disabled = !st.targetFound;
+  installBtn.addEventListener("click", () => runInstall(installBtn));
+  actions.appendChild(installBtn);
+
+  const uninstallBtn = el("button", "", "卸载 (还原原版)");
+  uninstallBtn.disabled = !st.targetFound || !st.hasBackup;
+  uninstallBtn.addEventListener("click", () => runUninstall(uninstallBtn));
+  actions.appendChild(uninstallBtn);
+
+  const refreshBtn = el("button", "", "刷新状态");
+  refreshBtn.addEventListener("click", () => refreshInstallState());
+  actions.appendChild(refreshBtn);
+
+  content.appendChild(actions);
+}
+
+function setProgress(percent, step) {
+  const box = $("install-progress");
+  const fill = $("progress-fill");
+  const stepEl = $("progress-step");
+  if (!box || !fill) return;
+  box.style.display = "block";
+  fill.style.width = percent + "%";
+  if (stepEl) stepEl.textContent = step + " (" + percent + "%)";
+}
+
+function clearProgress() {
+  const box = $("install-progress");
+  if (box) box.style.display = "none";
+}
+
+async function refreshInstallState() {
+  try {
+    installState = await api.getInstallStatus();
+    if (activeCategory === INSTALL_CATEGORY) renderContent();
+  } catch (err) {
+    setText("status-text", "读取安装状态失败: " + (err && err.message));
+  }
+}
+
+async function runInstall(btn) {
+  btn.disabled = true;
+  setText("status-text", "正在安装…");
+  try {
+    const result = await api.install();
+    if (result.ok) {
+      setText(
+        "status-text",
+        "安装完成 (" +
+          result.elapsedMs +
+          "ms, 结束进程 " +
+          result.killedProcesses +
+          " 个)"
+      );
+    } else {
+      setText(
+        "status-text",
+        "安装失败: " +
+          (result.error || "未知错误") +
+          (result.exitCode !== undefined
+            ? " [退出码 " + result.exitCode + "]"
+            : "")
+      );
+    }
+  } catch (err) {
+    setText("status-text", "安装异常: " + (err && err.message));
+  } finally {
+    clearProgress();
+    await refreshInstallState();
+    btn.disabled = false;
+  }
+}
+
+async function runUninstall(btn) {
+  btn.disabled = true;
+  setText("status-text", "正在卸载…");
+  try {
+    const result = await api.uninstall();
+    if (result.ok) {
+      setText("status-text", "已还原原版希沃管家");
+    } else {
+      setText("status-text", "卸载失败: " + (result.error || "未知错误"));
+    }
+  } catch (err) {
+    setText("status-text", "卸载异常: " + (err && err.message));
+  } finally {
+    clearProgress();
+    await refreshInstallState();
+    btn.disabled = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 async function reloadManifest() {
   try {
@@ -152,6 +336,9 @@ function bootstrap() {
   setText("aura-version", "AuraSuite v" + api.version);
   probeTarget();
   reloadManifest();
+  refreshInstallState();
+
+  api.onInstallProgress((p) => setProgress(p.percent, p.step));
 }
 
 document.addEventListener("DOMContentLoaded", bootstrap);

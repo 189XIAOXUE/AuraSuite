@@ -47,11 +47,39 @@ interface AuraManifest {
   features: AuraFeature[];
 }
 
+interface AuraInstallStatus {
+  installed: boolean;
+  hasBackup: boolean;
+  targetRunning: boolean;
+  targetPath: string;
+  targetFound: boolean;
+}
+
+interface AuraInstallResult {
+  ok: boolean;
+  firstInstall: boolean;
+  killedProcesses: number;
+  backupPath: string;
+  elapsedMs: number;
+  error?: string;
+  exitCode?: number;
+}
+
+interface AuraInstallProgress {
+  percent: number;
+  step: string;
+}
+
 interface AuraSuiteRendererApi {
   version: string;
   getTargetStatus(): Promise<AuraTargetStatus>;
   getManifest(): Promise<AuraManifest>;
   setFeature(id: string, value: boolean): Promise<boolean>;
+  detectTarget(): Promise<{ found: boolean; path: string }>;
+  getInstallStatus(): Promise<AuraInstallStatus>;
+  install(): Promise<AuraInstallResult>;
+  uninstall(): Promise<AuraInstallResult>;
+  onInstallProgress(handler: (p: AuraInstallProgress) => void): () => void;
 }
 
 declare global {

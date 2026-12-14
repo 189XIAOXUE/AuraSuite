@@ -35,6 +35,9 @@ const args = [
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 env.AURASUITE_SMOKE_SHOT = shot;
+// 可选: 先导航到指定分类再截图 (命令行参数: node tools/smoke-controller.js "安装管理")
+const nav = process.argv[2];
+if (nav) env.AURASUITE_SMOKE_NAV = nav;
 
 const child = spawn(ELECTRON, args, { env, stdio: ["ignore", "pipe", "pipe"] });
 

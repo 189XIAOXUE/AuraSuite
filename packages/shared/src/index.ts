@@ -59,6 +59,54 @@ export const CONTROLLER_TO_PAYLOAD = {
   GET_TARGET_STATUS: "$as.controller.getTargetStatus",
 } as const;
 
+/** 控制器内部的安装管理通道 (与载荷无关, 纯本地操作) */
+export const CONTROLLER_INSTALL = {
+  DETECT: "$as.install.detect",
+  STATUS: "$as.install.status",
+  INSTALL: "$as.install.install",
+  UNINSTALL: "$as.install.uninstall",
+  PROGRESS: "$as.install.progress",
+} as const;
+
+/** 安装状态 */
+export interface InstallStatus {
+  /** 是否已安装 (载荷目录存在) */
+  installed: boolean;
+  /** 是否存在原版备份 */
+  hasBackup: boolean;
+  /** 希沃管家是否在运行 */
+  targetRunning: boolean;
+  /** 目标目录路径 (未探测到时为空) */
+  targetPath: string;
+  /** 是否已探测到目标 */
+  targetFound: boolean;
+}
+
+/** 安装结果 */
+export interface InstallResult {
+  ok: boolean;
+  /** 是否首次安装 */
+  firstInstall: boolean;
+  /** 被结束的进程数 */
+  killedProcesses: number;
+  /** 备份路径 */
+  backupPath: string;
+  /** 耗时 (毫秒) */
+  elapsedMs: number;
+  /** 错误信息 (失败时) */
+  error?: string;
+  /** 退出码 (失败时, 与上游 CLI 语义一致) */
+  exitCode?: number;
+}
+
+/** 安装进度 */
+export interface InstallProgress {
+  /** 百分比 0-100 */
+  percent: number;
+  /** 步骤说明 */
+  step: string;
+}
+
 /** payload → controller 的事件通道 */
 export const PAYLOAD_TO_CONTROLLER = {
   CONFIG_CHANGED: "$as.payload.configChanged",
