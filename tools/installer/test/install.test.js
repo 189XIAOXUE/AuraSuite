@@ -381,3 +381,74 @@ test("探测: 假目录能被 detectTarget 找到并解析出布局", () => {
 
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+// ---------------------------------------------------------------------------
+// 跨设备替换回归
+// ---------------------------------------------------------------------------
+
+test("安装: asar 替换全程在目标目录内, 不跨卷", async () => {
+  // 真机踩坑: 曾经从系统临时目录 rename 到 Program Files, 报
+  // "EXDEV: cross-device link not permitted"。这里断言目标目录内
+  // 不残留 .new / .replaced 临时文件, 且替换后目录干净。
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "asuite-xdev-"));
+  const fake = makeFakeTarget(root, SAMPLE_MAIN_JS);
+  const payloadDir = makeFakePayload(path.join(root, "src"));
+  const target = {
+    assistantDir: fake.assistantDir,
+    resourcesDir: fake.resourcesDir,
+    asarPath: fake.asarPath,
+    unpackedDir: path.join(fake.resourcesDir, "app.asar.unpacked"),
+  };
+
+  await install({
+    payloadDir,
+    target,
+    killProcessesFirst: false,
+    restartAfter: false,
+  });
+
+  const leftovers = fs
+    .readdirSync(fake.resourcesDir)
+    .filter((f) => f.endsWith(".new") || f.endsWith(".replaced"));
+  assert.deepEqual(leftovers, [], "不应残留替换临时文件");
+
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("安装: 备份文件在目标目录内且为原版", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "asuite-bak-"));
+  const fake = makeFakeTarget(root, SAMPLE_MAIN_JS);
+  const payloadDir = makeFakePayload(path.join(root, "src"));
+  const target = {
+    assistantDir: fake.assistantDir,
+    resourcesDir: fake.resourcesDir,
+    asarPath: fake.asarPath,
+    unpackedDir: "",
+  };
+
+  const original = fs.readFileSync(fake.asarPath);
+  await install({
+    payloadDir,
+    target,
+    killProcessesFirst: false,
+    restartAfter: false,
+  });
+
+  const backup = path.join(fake.resourcesDir, "app.asar.bak");
+  assert.ok(fs.existsSync(backup), "备份应在目标目录内");
+  assert.ok(
+    Buffer.compare(fs.readFileSync(backup), original) === 0,
+    "备份内容应与原版一致"
+  );
+
+  // 备份中不应含注入
+  const backupDir = path.join(root, "bakcheck");
+  extractAsar(backup, backupDir);
+  const backupMain = fs.readFileSync(path.join(backupDir, "main.js"), "utf8");
+  assert.ok(
+    !backupMain.includes('require("./hook.js")'),
+    "备份不应含注入, 否则无法还原"
+  );
+
+  fs.rmSync(root, { recursive: true, force: true });
+});

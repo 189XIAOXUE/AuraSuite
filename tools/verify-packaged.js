@@ -12,7 +12,7 @@ const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 
 const ROOT = path.resolve(__dirname, "..");
-const EXE = path.join(ROOT, "release-v3", "win-unpacked", "AuraSuite.exe");
+const EXE = path.join(ROOT, "release-v4", "win-unpacked", "AuraSuite.exe");
 const OUT = path.join(ROOT, ".smoke");
 
 if (!fs.existsSync(EXE)) {

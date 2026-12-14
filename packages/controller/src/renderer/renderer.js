@@ -56,6 +56,8 @@ const INSTALL_CATEGORY = "__install__";
 let manifest = { categories: [], features: [] };
 let activeCategory = "";
 let installState = null;
+/** 是否以管理员身份运行 (null = 尚未探测) */
+let isAdmin = null;
 
 function renderSidebar() {
   const sidebar = $("sidebar");
@@ -299,6 +301,53 @@ function renderInstallPanel(content) {
   actions.appendChild(refreshBtn);
 
   content.appendChild(actions);
+
+  // 权限提示 —— 停止希沃管家服务需要管理员权限
+  if (isAdmin === false) {
+    const warn = el("div", "warn-box");
+    warn.appendChild(
+      el(
+        "div",
+        "warn-title",
+        "当前不是管理员身份 —— 安装必然失败"
+      )
+    );
+    warn.appendChild(
+      el(
+        "div",
+        "feature-desc",
+        "希沃管家以 Windows 服务运行, 停止它需要管理员权限。请点右侧按钮以管理员身份重启 AuraSuite。"
+      )
+    );
+    const elevateBtn = el("button", "primary", "以管理员身份重启");
+    elevateBtn.addEventListener("click", () => runElevate(elevateBtn));
+    warn.appendChild(elevateBtn);
+    content.appendChild(warn);
+  }
+}
+
+async function runElevate(btn) {
+  btn.disabled = true;
+  setText("status-text", "正在请求管理员权限…");
+  try {
+    const result = await api.elevate();
+    if (result.ok) {
+      if (result.alreadyAdmin) {
+        setText("status-text", "已经是管理员身份");
+      } else {
+        setText(
+          "status-text",
+          "已启动管理员实例, 请在新窗口中重新安装"
+        );
+      }
+    } else {
+      setText("status-text", "提权失败: " + (result.error || "未知错误"));
+    }
+  } catch (err) {
+    setText("status-text", "提权异常: " + (err && err.message));
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 function setProgress(percent, step) {
@@ -319,6 +368,11 @@ function clearProgress() {
 async function refreshInstallState() {
   try {
     installState = await api.getInstallStatus();
+    try {
+      isAdmin = await api.isAdmin();
+    } catch {
+      isAdmin = null;
+    }
     if (activeCategory === INSTALL_CATEGORY) renderContent();
   } catch (err) {
     setText("status-text", "读取安装状态失败: " + (err && err.message));

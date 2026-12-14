@@ -5,7 +5,9 @@ import {
   type InstallStatus,
   type InstallResult,
   type InstallProgress,
+  type ElevateResult,
 } from "@aurasuite/shared";
+import { app } from "electron";
 
 /**
  * 安装引擎 (tools/installer, TS)。
@@ -26,6 +28,7 @@ interface InstallerModule {
     ok: boolean;
     firstInstall: boolean;
     killedProcesses: number;
+    stoppedServices: string[];
     backupPath: string;
     elapsedMs: number;
   }>;
@@ -36,6 +39,7 @@ interface InstallerModule {
     ok: boolean;
     firstInstall: boolean;
     killedProcesses: number;
+    stoppedServices: string[];
     backupPath: string;
     elapsedMs: number;
   }>;
@@ -128,6 +132,17 @@ export class InstallManager {
     this.onProgress = deps.onProgress;
   }
 
+  /** 当前是否有管理员权限 (停止管家服务需要) */
+  isAdmin(): boolean {
+    try {
+      const { execSync } = require("node:child_process") as typeof import("node:child_process");
+      execSync("net session", { stdio: "ignore", windowsHide: true });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** 探测目标 */
   detect(): TargetLayout | null {
     return installerModule.detectTarget(this.detectRoot);
@@ -164,6 +179,7 @@ export class InstallManager {
         ok: false,
         firstInstall: false,
         killedProcesses: 0,
+        stoppedServices: [],
         backupPath: "",
         elapsedMs: 0,
         error: "未找到希沃管家安装目录",
@@ -178,7 +194,10 @@ export class InstallManager {
         onProgress: (percent, step) =>
           this.onProgress?.({ percent, step }),
       });
-      return result;
+      return {
+        ...result,
+        stoppedServices: result.stoppedServices ?? [],
+      };
     } catch (err) {
       const exitCode =
         err instanceof installerModule.InstallError ? err.exitCode : 1;
@@ -186,6 +205,7 @@ export class InstallManager {
         ok: false,
         firstInstall: false,
         killedProcesses: 0,
+        stoppedServices: [],
         backupPath: "",
         elapsedMs: 0,
         error: (err as Error).message,
@@ -202,6 +222,7 @@ export class InstallManager {
         ok: false,
         firstInstall: false,
         killedProcesses: 0,
+        stoppedServices: [],
         backupPath: "",
         elapsedMs: 0,
         error: "未找到希沃管家安装目录",
@@ -213,7 +234,10 @@ export class InstallManager {
       const result = await installerModule.uninstall(target, (percent, step) =>
         this.onProgress?.({ percent, step })
       );
-      return result;
+      return {
+        ...result,
+        stoppedServices: result.stoppedServices ?? [],
+      };
     } catch (err) {
       const exitCode =
         err instanceof installerModule.InstallError ? err.exitCode : 1;
@@ -221,10 +245,50 @@ export class InstallManager {
         ok: false,
         firstInstall: false,
         killedProcesses: 0,
+        stoppedServices: [],
         backupPath: "",
         elapsedMs: 0,
         error: (err as Error).message,
         exitCode,
+      };
+    }
+  }
+
+  /**
+   * 以管理员身份重新启动自身。
+   *
+   * 停止希沃管家服务需要管理员权限 —— 普通权限下安装必然失败。
+   * 这个入口让用户一键提权重启, 而不是去目录里手动右键。
+   */
+  async elevate(): Promise<ElevateResult> {
+    if (this.isAdmin()) {
+      return { ok: true, alreadyAdmin: true };
+    }
+
+    try {
+      const { spawn } = require("node:child_process") as typeof import("node:child_process");
+      const exePath = process.execPath;
+      const args = process.argv.slice(1).filter((a) => a !== "--elevated");
+
+      // Electron 打包后 process.execPath 是 AuraSuite.exe 本身;
+      // 未打包时是 electron.exe, 需要带上应用目录参数。
+      const spawnArgs = app.isPackaged
+        ? args
+        : [app.getAppPath(), ...args];
+
+      const child = spawn(exePath, [...spawnArgs, "--elevated"], {
+        detached: true,
+        stdio: "ignore",
+        // windowsHide: false 让 UAC 弹窗可见
+      });
+      child.unref();
+
+      return { ok: true, alreadyAdmin: false };
+    } catch (err) {
+      return {
+        ok: false,
+        alreadyAdmin: false,
+        error: (err as Error).message,
       };
     }
   }
@@ -252,5 +316,11 @@ export function createInstallHandlers(manager: InstallManager) {
 
     [CONTROLLER_INSTALL.UNINSTALL]: async (): Promise<InstallResult> =>
       manager.uninstall(),
+
+    [CONTROLLER_INSTALL.IS_ADMIN]: async (): Promise<boolean> =>
+      manager.isAdmin(),
+
+    [CONTROLLER_INSTALL.ELEVATE]: async (): Promise<ElevateResult> =>
+      manager.elevate(),
   };
 }

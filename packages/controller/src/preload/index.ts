@@ -11,6 +11,7 @@ import {
   type InstallStatus,
   type InstallResult,
   type InstallProgress,
+  type ElevateResult,
 } from "@aurasuite/shared";
 
 /**
@@ -82,6 +83,14 @@ const api = {
   /** 卸载 (还原原版 asar) */
   uninstall: (): Promise<InstallResult> =>
     ipcRenderer.invoke(CONTROLLER_INSTALL.UNINSTALL),
+
+  /** 当前是否以管理员身份运行 */
+  isAdmin: (): Promise<boolean> =>
+    ipcRenderer.invoke(CONTROLLER_INSTALL.IS_ADMIN),
+
+  /** 以管理员身份重新启动自身 (UAC 提权) */
+  elevate: (): Promise<ElevateResult> =>
+    ipcRenderer.invoke(CONTROLLER_INSTALL.ELEVATE),
 
   /** 订阅安装进度 */
   onInstallProgress: (

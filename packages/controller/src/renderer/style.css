@@ -384,3 +384,33 @@ body {
   background: var(--accent);
   transition: width 0.2s;
 }
+
+/* 权限提示 */
+.warn-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--warn) 12%, var(--panel));
+  border: 1px solid var(--warn);
+  border-radius: 10px;
+}
+
+.warn-title {
+  font-weight: 500;
+  color: var(--warn);
+  margin-bottom: 4px;
+}
+
+.warn-box button {
+  margin-top: 10px;
+  padding: 7px 14px;
+  border: 1px solid var(--warn);
+  border-radius: 7px;
+  background: var(--warn);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.warn-box button:hover:not(:disabled) {
+  opacity: 0.9;
+}

@@ -70,15 +70,24 @@ interface AuraInstallProgress {
   step: string;
 }
 
+interface AuraElevateResult {
+  ok: boolean;
+  alreadyAdmin: boolean;
+  error?: string;
+}
+
 interface AuraSuiteRendererApi {
   version: string;
   getTargetStatus(): Promise<AuraTargetStatus>;
   getManifest(): Promise<AuraManifest>;
   setFeature(id: string, value: boolean): Promise<boolean>;
+  setFeatureValue(id: string, value: unknown): Promise<boolean>;
   detectTarget(): Promise<{ found: boolean; path: string }>;
   getInstallStatus(): Promise<AuraInstallStatus>;
   install(): Promise<AuraInstallResult>;
   uninstall(): Promise<AuraInstallResult>;
+  isAdmin(): Promise<boolean>;
+  elevate(): Promise<AuraElevateResult>;
   onInstallProgress(handler: (p: AuraInstallProgress) => void): () => void;
 }
 

@@ -12,7 +12,13 @@ import {
   ZERON_ENTRY,
   TARGET_PROCESS_NAMES,
 } from "./constants";
-import { killProcesses, waitForExit, launchTarget, listProcesses } from "./process";
+import {
+  shutdownSeewo,
+  isAdmin,
+  findTargetExe,
+  listSeewoProcesses,
+  launchTarget,
+} from "./process";
 import type { TargetLayout } from "./detect";
 
 /**
@@ -76,6 +82,8 @@ export interface InstallResult {
   firstInstall: boolean;
   /** 被结束的进程数 */
   killedProcesses: number;
+  /** 被停止的服务名 */
+  stoppedServices: string[];
   /** 备份文件路径 */
   backupPath: string;
   /** 安装耗时 (毫秒) */
@@ -148,14 +156,23 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
   }
 
   // ---- 2. 结束进程 ----
+  // 管家是 Windows 服务, 会被 SCM 自动拉起 —— 必须先停服务再杀进程,
+  // 且按模式匹配 (Seewo*/HugoAura*/Aikari*) 而非硬编码固定进程名,
+  // 因为不同版本的管家可执行名不同 (真机实测: SeewoFreezeUpdateAssist.exe)。
   let killed = 0;
+  let stoppedServices: string[] = [];
   if (options.killProcessesFirst !== false) {
-    report(15, "结束希沃管家进程");
-    killed = await killProcesses(TARGET_PROCESS_NAMES);
-    const exited = await waitForExit(TARGET_PROCESS_NAMES, 30000);
-    if (!exited) {
+    report(15, "停止希沃管家服务");
+    const shutdown = await shutdownSeewo();
+    killed = shutdown.killedProcesses;
+    stoppedServices = shutdown.stoppedServices;
+
+    if (shutdown.remaining.length > 0) {
+      const adminHint = isAdmin()
+        ? "请在任务管理器中手动结束这些进程后重试"
+        : "停止服务需要管理员权限, 请以管理员身份重新运行 AuraSuite 后重试";
       throw new InstallError(
-        "希沃管家进程未能退出, 请手动关闭后重试",
+        `希沃管家进程未能退出 (${shutdown.remaining.join(", ")}). ${adminHint}`,
         6
       );
     }
@@ -227,26 +244,55 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
     // ---- 9. 替换 asar ----
     report(88, "替换 app.asar");
     const originalAsar = path.join(target.resourcesDir, TARGET_ASAR_NAME);
-    const tempOld = path.join(tempRoot, "app.asar.old");
+
+    // 替换必须完全在 resources 目录内完成。
+    // 真机踩坑: 从系统临时目录 rename 到 Program Files 会报
+    // "EXDEV: cross-device link not permitted" —— 两者不在同一卷。
+    // 故先把新包复制到目标目录内的临时名, 再同目录 rename 覆盖。
+    const stagedAsar = path.join(
+      target.resourcesDir,
+      `${TARGET_ASAR_NAME}.new`
+    );
+    const rolledAsar = path.join(
+      target.resourcesDir,
+      `${TARGET_ASAR_NAME}.replaced`
+    );
+
     try {
-      fs.renameSync(originalAsar, tempOld);
+      fs.copyFileSync(patchedAsar, stagedAsar);
     } catch (err) {
       throw new InstallError(
-        `无法移动原 app.asar (可能仍被占用): ${(err as Error).message}`,
+        `写入新 app.asar 失败: ${(err as Error).message}`,
         6
       );
     }
+
     try {
-      fs.copyFileSync(patchedAsar, originalAsar);
+      // 同目录 rename: 原子替换, 避免中途崩溃留下半个文件
+      fs.renameSync(originalAsar, rolledAsar);
+      fs.renameSync(stagedAsar, originalAsar);
+      // 替换成功后删掉旧的 (备份文件 app.asar.bak 仍在, 可随时还原)
+      try {
+        fs.rmSync(rolledAsar);
+      } catch {
+        // 删不掉也无妨
+      }
     } catch (err) {
       // 回滚: 把原版放回去
       try {
-        fs.renameSync(tempOld, originalAsar);
+        if (fs.existsSync(rolledAsar) && !fs.existsSync(originalAsar)) {
+          fs.renameSync(rolledAsar, originalAsar);
+        }
       } catch {
         // 回滚也失败, 只能靠备份恢复
       }
+      try {
+        if (fs.existsSync(stagedAsar)) fs.rmSync(stagedAsar);
+      } catch {
+        // 忽略
+      }
       throw new InstallError(
-        `写入新 app.asar 失败: ${(err as Error).message}`,
+        `替换 app.asar 失败 (可能仍被管家进程占用): ${(err as Error).message}`,
         6
       );
     }
@@ -265,8 +311,9 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
     // ---- 11. 重启 ----
     if (options.restartAfter !== false) {
       report(97, "重启希沃管家");
-      const exePath = path.join(target.assistantDir, "SeewoServiceAssistant.exe");
-      if (fs.existsSync(exePath)) {
+      // exe 名随版本变, 按目录扫描定位
+      const exePath = findTargetExe(target.assistantDir);
+      if (exePath) {
         await launchTarget(exePath);
       }
     }
@@ -276,6 +323,7 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
       ok: true,
       firstInstall,
       killedProcesses: killed,
+      stoppedServices,
       backupPath,
       elapsedMs: Date.now() - started,
     };
@@ -294,9 +342,17 @@ export async function uninstall(
   const started = Date.now();
   const progress = onProgress ?? (() => {});
 
-  progress(10, "结束希沃管家进程");
-  const killed = await killProcesses(TARGET_PROCESS_NAMES);
-  await waitForExit(TARGET_PROCESS_NAMES, 30000);
+  progress(10, "停止希沃管家服务");
+  const shutdown = await shutdownSeewo();
+  if (shutdown.remaining.length > 0) {
+    const adminHint = isAdmin()
+      ? "请在任务管理器中手动结束这些进程后重试"
+      : "停止服务需要管理员权限, 请以管理员身份重新运行 AuraSuite 后重试";
+    throw new InstallError(
+      `希沃管家进程未能退出 (${shutdown.remaining.join(", ")}). ${adminHint}`,
+      6
+    );
+  }
 
   progress(40, "还原原版 app.asar");
   const backupPath = path.join(target.resourcesDir, ASAR_BACKUP_NAME);
@@ -311,8 +367,8 @@ export async function uninstall(
   removeDir(path.join(target.resourcesDir, PAYLOAD_DIR_NAME));
 
   progress(90, "重启希沃管家");
-  const exePath = path.join(target.assistantDir, "SeewoServiceAssistant.exe");
-  if (fs.existsSync(exePath)) {
+  const exePath = findTargetExe(target.assistantDir);
+  if (exePath) {
     await launchTarget(exePath);
   }
 
@@ -320,7 +376,8 @@ export async function uninstall(
   return {
     ok: true,
     firstInstall: false,
-    killedProcesses: killed,
+    killedProcesses: shutdown.killedProcesses,
+    stoppedServices: shutdown.stoppedServices,
     backupPath,
     elapsedMs: Date.now() - started,
   };
@@ -342,7 +399,8 @@ export interface InstallStatus {
 export async function checkStatus(
   target: TargetLayout
 ): Promise<InstallStatus> {
-  const running = await listProcesses(TARGET_PROCESS_NAMES);
+  // 按模式匹配而非固定进程名 —— 不同版本管家可执行名不同
+  const running = await listSeewoProcesses();
   return {
     installed: fs.existsSync(
       path.join(target.resourcesDir, PAYLOAD_DIR_NAME)

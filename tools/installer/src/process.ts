@@ -1,5 +1,7 @@
-import { execFile, exec } from "node:child_process";
+import { execFile, exec, execSync } from "node:child_process";
 import { promisify } from "node:util";
+import * as fs from "node:fs";
+import * as path from "node:path";
 
 const execFileAsync = promisify(execFile);
 const execAsync = promisify(exec);
@@ -7,59 +9,194 @@ const execAsync = promisify(exec);
 /**
  * 希沃管家相关进程的查询与结束。
  *
- * 结束进程是安装流程的硬前提: app.asar 被占用时无法替换。
- * 上游 Python 版用 taskkill /f /im, 这里保持一致 (含 /t 结束子进程)。
+ * 设计要点 (源于真机踩坑):
+ *
+ * 1. 进程名不可硬编码。
+ *    真机上管家跑的是 SeewoFreezeUpdateAssist.exe, 上游写的是
+ *    SeewoServiceAssistant.exe —— 硬编码必然漏, 导致"进程未能退出"。
+ *
+ * 2. 管家是 Windows 服务, 会被 SCM 自动拉起。
+ *    先杀进程, SCM 立刻重启它。所以顺序必须是:
+ *      停止服务 → 杀残留进程 → 复查
+ *
+ * 3. 停止服务需要管理员权限。
+ *    权限不足时给出明确提示, 而不是干等 30 秒后报"未能退出"。
  */
 
 /** 进程查询结果 */
 export interface ProcessInfo {
   pid: number;
   name: string;
-  executablePath?: string;
+  session: string;
 }
 
 /**
- * 列出指定名称的运行中进程。
+ * 希沃相关进程名的匹配模式。
  *
- * 用 tasklist 而不是 WMI: tasklist 无需管理员权限, 响应快,
- * 且在杀进程前先确认"确实在跑"更稳妥。
+ * 覆盖各版本管家实际用到的可执行名 (真机实测: SeewoFreezeUpdateAssist.exe)。
  */
-export async function listProcesses(names: string[]): Promise<ProcessInfo[]> {
-  const result: ProcessInfo[] = [];
-  for (const name of names) {
-    try {
-      const { stdout } = await execFileAsync(
-        "tasklist",
-        ["/FI", `IMAGENAME eq ${name}`, "/FO", "CSV", "/NH"],
-        { encoding: "utf8", windowsHide: true, timeout: 15000 }
-      );
+export const SEEWO_PROCESS_PATTERNS = [/^Seewo/i, /^HugoAura/i, /^Aikari/i];
 
-      for (const line of stdout.split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith("INFO:")) continue;
-        // CSV 格式: "name","pid","session","session#","mem"
-        const cols = trimmed.split('","').map((c) => c.replace(/^"|"$/g, ""));
-        if (cols.length < 2) continue;
-        const pid = Number(cols[1]);
-        if (!Number.isInteger(pid) || pid <= 0) continue;
-        result.push({ pid, name: cols[0] });
-      }
-    } catch {
-      // tasklist 失败 (如进程不存在) 视为无此进程
-    }
-  }
-  return result;
+/** 已知的服务名匹配 (停止服务优先于杀进程) */
+export const SEEWO_SERVICE_PATTERNS = [/^Seewo/i, /^HugoAuraAikari$/i];
+
+/** 判断进程名是否属于希沃管家 */
+export function isSeewoProcess(name: string): boolean {
+  return SEEWO_PROCESS_PATTERNS.some((re) => re.test(name));
 }
 
 /**
- * 强制结束指定进程名的所有实例。
+ * 列出所有运行中的进程 (不过滤)。
  *
- * @returns 被结束的进程数
+ * tasklist 的 /FI 过滤在中文系统上返回本地化提示文本, 且不支持正则 ——
+ * 故一次性拉全量再在 JS 侧筛选。
+ */
+export async function listAllProcesses(): Promise<ProcessInfo[]> {
+  try {
+    const { stdout } = await execFileAsync(
+      "tasklist",
+      ["/FO", "CSV", "/NH"],
+      {
+        encoding: "buffer",
+        windowsHide: true,
+        timeout: 20000,
+        maxBuffer: 8 * 1024 * 1024,
+      }
+    );
+
+    const text = decodeLoose(stdout as unknown as Buffer);
+    const result: ProcessInfo[] = [];
+
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      // 进程行必须是 CSV: "name","pid","session","session#","mem"
+      // 本地化提示行 (如"信息: 没有运行的任务...") 不以 " 开头, 天然被排除
+      if (!trimmed.startsWith('"')) continue;
+
+      const cols = trimmed.split('","').map((c) => c.replace(/^"|"$/g, ""));
+      if (cols.length < 4) continue;
+
+      const pid = Number(cols[1]);
+      if (!Number.isInteger(pid) || pid <= 0) continue;
+
+      result.push({ pid, name: cols[0], session: cols[2] });
+    }
+
+    return result;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 宽松解码 —— tasklist 在中文 Windows 上用 GBK。
+ *
+ * 只关心 ASCII 字段 (进程名/pid/会话), 非法字节按 latin1 保留即可,
+ * 避免引入 iconv 依赖。
+ */
+function decodeLoose(buf: Buffer): string {
+  const utf8 = buf.toString("utf8");
+  if (!utf8.includes("\uFFFD")) return utf8;
+  return buf.toString("latin1");
+}
+
+/** 列出希沃管家相关的运行中进程 */
+export async function listSeewoProcesses(): Promise<ProcessInfo[]> {
+  const all = await listAllProcesses();
+  return all.filter((p) => isSeewoProcess(p.name));
+}
+
+/** Windows 服务信息 */
+export interface ServiceInfo {
+  name: string;
+  state: string;
+}
+
+/**
+ * 查询匹配的 Windows 服务。
+ */
+export async function listSeewoServices(): Promise<ServiceInfo[]> {
+  try {
+    // 参数形态在 Node execFile 与 shell 下不同:
+    //   shell:  sc query type= service state= all  → sc 收到 ["type= service","state= all"]
+    //   execFile: 必须传 ["type=","service"] 否则 sc 报 "无效 type=" (错误码 87)
+    // 无参数 `sc query` 已经列出全部服务, 最稳妥。
+    const { stdout } = await execFileAsync("sc", ["query"], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 20000,
+      maxBuffer: 8 * 1024 * 1024,
+    });
+
+    const services: ServiceInfo[] = [];
+    const lines = stdout.split(/\r?\n/);
+
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(/SERVICE_NAME:\s*(\S+)/i);
+      if (!m) continue;
+      const name = m[1];
+
+      let state = "UNKNOWN";
+      const stateLine = lines
+        .slice(i, i + 8)
+        .find((l) => /STATE\s*:/i.test(l));
+      if (stateLine) {
+        const sm = stateLine.match(/STATE\s*:\s*\d+\s+(\S+)/i);
+        if (sm) state = sm[1];
+      }
+
+      if (SEEWO_SERVICE_PATTERNS.some((re) => re.test(name))) {
+        services.push({ name, state });
+      }
+    }
+
+    return services;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 停止 Windows 服务 (需要管理员权限)。
+ */
+export async function stopService(name: string): Promise<boolean> {
+  try {
+    await execAsync(`sc stop "${name}"`, {
+      windowsHide: true,
+      timeout: 30000,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 强制结束进程 (按 PID)。
+ */
+export async function killProcess(pid: number): Promise<boolean> {
+  try {
+    await execAsync(`taskkill /F /T /PID ${pid}`, {
+      windowsHide: true,
+      timeout: 30000,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 结束指定名称的进程 (按名, 兼容旧调用方)。
  */
 export async function killProcesses(names: string[]): Promise<number> {
   let killed = 0;
   for (const name of names) {
-    const before = await listProcesses([name]);
+    const all = await listAllProcesses();
+    const before = all.filter(
+      (p) => p.name.toLowerCase() === name.toLowerCase()
+    );
     if (before.length === 0) continue;
     try {
       await execAsync(`taskkill /F /T /IM "${name}"`, {
@@ -75,10 +212,78 @@ export async function killProcesses(names: string[]): Promise<number> {
 }
 
 /**
- * 等待指定进程名的所有实例退出。
+ * 彻底关闭希沃管家 —— 停服务 + 杀进程, 循环多轮。
  *
- * @param timeoutMs 最长等待
- * @returns 是否已全部退出
+ * 顺序至关重要:
+ *   停服务 (阻止 SCM 拉起) → 杀残留进程 → 复查
+ *
+ * @param options.rounds 最多循环轮数
+ * @param options.waitMs 每轮之间的等待
+ */
+export async function shutdownSeewo(
+  options: { rounds?: number; waitMs?: number } = {}
+): Promise<{
+  stoppedServices: string[];
+  killedProcesses: number;
+  remaining: string[];
+}> {
+  const rounds = options.rounds ?? 3;
+  const waitMs = options.waitMs ?? 1200;
+
+  const stoppedServices: string[] = [];
+  let killedProcesses = 0;
+
+  for (let round = 0; round < rounds; round++) {
+    // 1. 停服务
+    const services = await listSeewoServices();
+    const running = services.filter(
+      (s) => s.state !== "STOPPED" && s.state !== "STOP_PENDING"
+    );
+    for (const svc of running) {
+      if (await stopService(svc.name)) {
+        stoppedServices.push(svc.name);
+      }
+    }
+
+    // 2. 杀进程
+    for (const proc of await listSeewoProcesses()) {
+      if (await killProcess(proc.pid)) {
+        killedProcesses += 1;
+      }
+    }
+
+    // 3. 复查
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    const procsLeft = await listSeewoProcesses();
+    const svcLeft = (await listSeewoServices()).filter(
+      (s) => s.state !== "STOPPED" && s.state !== "STOP_PENDING"
+    );
+    if (procsLeft.length === 0 && svcLeft.length === 0) {
+      return {
+        stoppedServices: [...new Set(stoppedServices)],
+        killedProcesses,
+        remaining: [],
+      };
+    }
+  }
+
+  const remaining = await listSeewoProcesses();
+  const svcLeft = (await listSeewoServices()).filter(
+    (s) => s.state !== "STOPPED" && s.state !== "STOP_PENDING"
+  );
+
+  return {
+    stoppedServices: [...new Set(stoppedServices)],
+    killedProcesses,
+    remaining: [
+      ...remaining.map((p) => `${p.name}(${p.pid})`),
+      ...svcLeft.map((s) => `服务:${s.name}[${s.state}]`),
+    ],
+  };
+}
+
+/**
+ * 等待指定名称的进程退出 (兼容旧调用方)。
  */
 export async function waitForExit(
   names: string[],
@@ -87,24 +292,59 @@ export async function waitForExit(
 ): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const remaining = await listProcesses(names);
+    const all = await listAllProcesses();
+    const remaining = all.filter((p) =>
+      names.some((n) => p.name.toLowerCase() === n.toLowerCase())
+    );
     if (remaining.length === 0) return true;
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
-  return (await listProcesses(names)).length === 0;
+  return true;
+}
+
+/**
+ * 判断当前进程是否有管理员权限。
+ *
+ * 非管理员进程执行 `net session` 会失败。
+ */
+export function isAdmin(): boolean {
+  try {
+    execSync("net session", { stdio: "ignore", windowsHide: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
  * 启动希沃管家 exe。
- *
- * @param exePath SeewoServiceAssistant.exe 完整路径
  */
 export async function launchTarget(exePath: string): Promise<boolean> {
   try {
-    // detached: 让管家脱离本进程的生命周期, 否则控制器退出管家也跟着死
     await execAsync(`start "" "${exePath}"`, { windowsHide: true });
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * 定位管家可执行文件 —— 按目录扫描, 不依赖固定文件名。
+ */
+export function findTargetExe(assistantDir: string): string | null {
+  try {
+    const entries = fs.readdirSync(assistantDir, { withFileTypes: true });
+    const exes = entries
+      .filter((e) => e.isFile() && e.name.toLowerCase().endsWith(".exe"))
+      .map((e) => path.join(assistantDir, e.name));
+
+    // 优先选名字像管家主体的
+    const preferred = exes.find((p) =>
+      /SeewoServiceAssistant|SeewoService|SeewoCore/i.test(path.basename(p))
+    );
+    if (preferred) return preferred;
+    return exes[0] ?? null;
+  } catch {
+    return null;
   }
 }

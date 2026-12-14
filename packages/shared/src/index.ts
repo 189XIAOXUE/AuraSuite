@@ -67,7 +67,17 @@ export const CONTROLLER_INSTALL = {
   INSTALL: "$as.install.install",
   UNINSTALL: "$as.install.uninstall",
   PROGRESS: "$as.install.progress",
+  IS_ADMIN: "$as.install.isAdmin",
+  ELEVATE: "$as.install.elevate",
 } as const;
+
+/** 提权结果 */
+export interface ElevateResult {
+  ok: boolean;
+  /** 是否已处于管理员身份 */
+  alreadyAdmin: boolean;
+  error?: string;
+}
 
 /** 安装状态 */
 export interface InstallStatus {
@@ -90,6 +100,8 @@ export interface InstallResult {
   firstInstall: boolean;
   /** 被结束的进程数 */
   killedProcesses: number;
+  /** 被停止的 Windows 服务名 */
+  stoppedServices: string[];
   /** 备份路径 */
   backupPath: string;
   /** 耗时 (毫秒) */
