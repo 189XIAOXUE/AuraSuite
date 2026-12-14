@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.smoke/
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+
+# 构建产物
+Artifacts/
+*.zip
+*.asar
+
+# 本地环境
+.env
+.env.local

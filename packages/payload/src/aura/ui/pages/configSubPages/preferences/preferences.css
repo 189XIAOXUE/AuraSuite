@@ -1,0 +1,1625 @@
+.aura-config-subpage-preferences-root {
+  opacity: 1;
+  transition: opacity 0.5s;
+}
+
+.aura-config-subpage-preferences-root.acs-preferences-root-hidden {
+  opacity: 0;
+}
+
+/* ===== 设计变量 (审计页与关于页共用) ===== */
+/* 定义在公共表单类 .aura-settings-form 上, 两个子页取到同一套配色 */
+
+.aura-settings-form {
+  --audit-bg: #ffffff;
+  --audit-panel: #ffffff;
+  --audit-panel-2: #f8f9fa;
+  --audit-surface: rgba(255, 255, 255, 0.55);
+  --audit-surface-2: rgba(255, 255, 255, 0.9);
+  --audit-border: rgba(15, 23, 42, 0.1);
+  --audit-border-strong: rgba(15, 23, 42, 0.2);
+  --audit-text: rgba(0, 0, 0, 0.8);
+  --audit-muted: rgba(0, 0, 0, 0.5);
+  /* 主题蓝与 authDialog 确认按钮一致 */
+  --audit-primary: #218fff;
+  --audit-primary-strong: #1b7fe6;
+  --audit-danger: #dc2626;
+  --audit-warning: #d97706;
+  --audit-info: #0891b2;
+  --audit-success: #059669;
+  --audit-purple: #7c3aed;
+  --audit-gray: #94a3b8;
+  --audit-mono: "Cascadia Mono", "Consolas", "SFMono-Regular", Menlo, monospace;
+}
+
+/* ===== About 子页样式 ===== */
+
+.aura-settings-form.aura-about-form {
+  padding: 0 25px 23px;
+}
+
+.aura-about-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 0.75rem;
+  flex-wrap: wrap;
+  padding: 19px;
+  /* 英雄区垫一层半透明白: 页面是透明底, 直接坐在蓝壁纸上会看不清 */
+  background: var(--audit-surface);
+  border: 1px solid var(--audit-border);
+  border-radius: 9px;
+}
+
+.aura-about-brand {
+  display: flex;
+  align-items: center;
+  margin-right: 12px;
+  min-width: 0;
+}
+
+.aura-about-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-right: 16px;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #218fff 0%, #3fbaff 100%);
+  box-shadow: 0 6px 16px -6px rgba(33, 143, 255, 0.6);
+}
+
+/* aura.svg 是透明底的白星, 铺在主题蓝渐变上 = 与主界面一致 */
+.aura-about-logo-img {
+  width: 39px;
+  height: 39px;
+  object-fit: contain;
+}
+
+.aura-about-logo-fallback {
+  display: none;
+  color: #fff;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.aura-about-name {
+  margin: 0;
+  font-size: 31px;
+  line-height: 1.15;
+  letter-spacing: -0.8px;
+  font-weight: 700;
+  color: rgba(0, 0, 0, 0.85);
+}
+
+.aura-about-name span {
+  color: #218fff;
+}
+
+.aura-about-tagline {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgba(0, 0, 0, 0.5);
+  max-width: 460px;
+}
+
+.aura-about-version {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.55rem;
+  font-family: var(--audit-mono);
+  font-size: 0.74rem;
+  color: #218fff;
+  background: rgba(33, 143, 255, 0.1);
+  border: 1px solid rgba(33, 143, 255, 0.3);
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.aura-about-form .aura-about-stats {
+  margin: 0;
+  padding: 0.65rem 0.7rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.aura-about-grid {
+  display: grid;
+  grid-template-columns: minmax(190px, 1fr) minmax(0, 2fr);
+  grid-gap: 13px;
+  margin-top: 14px;
+}
+
+.aura-about-form .aura-audit-panel {
+  background: var(--audit-surface);
+}
+
+.aura-about-form .aura-about-tile {
+  margin: 0;
+  padding: 16px 15px;
+}
+
+.aura-about-runtime {
+  margin: 14px 0 12px;
+}
+
+.aura-about-runtime > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--audit-border);
+}
+
+.aura-about-runtime dt {
+  font-size: 13px;
+  font-weight: normal;
+  color: var(--audit-muted);
+}
+
+.aura-about-runtime dd {
+  margin: 0 0 0 8px;
+  font: 700 16px var(--audit-mono);
+  color: var(--audit-text);
+}
+
+.aura-about-actions,
+.aura-about-people {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 6px -8px 0 0;
+}
+
+.aura-about-actions > *,
+.aura-about-people > * {
+  margin: 0 8px 4px 0;
+}
+
+.aura-about-people {
+  font-size: 13px;
+  margin-top: 9px;
+}
+
+.aura-about-people .aura-about-contributors {
+  padding: 0;
+  display: flex;
+  flex-wrap: nowrap;
+}
+
+.aura-about-people .aura-about-contributor + .aura-about-contributor {
+  margin-left: 4px;
+}
+
+.aura-about-people .aura-about-avatar {
+  display: block;
+  width: 26px;
+  height: 26px;
+}
+
+.aura-about-people .aura-about-avatar .aura-about-avatar-fallback {
+  display: flex;
+}
+
+.aura-about-people .aura-about-contributor:nth-child(even) .aura-about-avatar-fallback {
+  color: #634589;
+  background: rgba(124, 58, 237, 0.12);
+}
+
+.aura-about-migration {
+  border-top: 1px solid var(--audit-border);
+  margin-top: 6px !important;
+  padding-top: 8px;
+}
+
+.aura-about-tile .aura-about-row-desc {
+  margin-top: 6px;
+}
+
+.aura-about-row-desc:empty,
+.aura-about-config-io-status:empty {
+  display: none;
+}
+
+.aura-about-form .aura-about-license {
+  display: flex;
+  align-items: baseline;
+  padding: 12px 15px;
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--audit-text);
+}
+
+.aura-about-license b {
+  margin-right: 11px;
+  white-space: nowrap;
+}
+
+.aura-about-contributor-head {
+  border-top: 1px solid var(--audit-border);
+}
+
+.aura-about-feature-toggle {
+  padding: 0.55rem 0.7rem;
+  color: var(--audit-text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.aura-about-grid .aura-about-row {
+  display: block;
+  border-top: 1px solid var(--audit-border);
+}
+
+.aura-about-grid .aura-about-row-actions {
+  margin-top: 0.45rem;
+}
+
+.aura-about-ver {
+  font-family: var(--audit-mono);
+  font-size: 0.95rem !important;
+}
+
+.aura-about-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.55rem 0.7rem;
+  background: var(--audit-surface);
+  border-bottom: 1px solid var(--audit-border);
+}
+
+.aura-about-panel-title {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.8);
+}
+
+.aura-about-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 0.7rem;
+}
+
+.aura-about-row-text {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.aura-about-row-title {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.8);
+}
+
+.aura-about-row-desc {
+  margin: 0.15rem 0 0;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: rgba(0, 0, 0, 0.5);
+}
+
+.aura-about-row-desc.ase-desc-error-hint {
+  color: rgba(230, 0, 0);
+  opacity: 0.875;
+}
+
+.aura-about-row-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.aura-about-row-actions > * + * {
+  margin-left: 0.4rem;
+}
+
+.aura-about-btn-accent {
+  color: #fff !important;
+  background: linear-gradient(135deg, #218fff 0%, #3fbaff 100%) !important;
+  border: none !important;
+}
+
+.aura-about-btn-accent:hover {
+  color: #fff;
+  filter: brightness(1.06);
+}
+
+.aura-about-contributors {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0.6rem 0.7rem;
+}
+
+.aura-about-contributor {
+  display: inline-flex;
+  margin: 0 0.5rem 0.5rem 0;
+  text-decoration: none;
+  color: inherit;
+}
+
+.aura-about-avatar {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+}
+
+.aura-about-avatar .aura-about-avatar-fallback {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: none; /* 默认隐藏, 仅当头像加载失败 (img 被隐藏) 时由 JS 显示 */
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(33, 143, 255, 0.15);
+  color: #218fff;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.aura-about-avatar img {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.aura-about-contributor:hover .aura-about-avatar {
+  box-shadow: 0 0 0 2px rgba(33, 143, 255, 0.4);
+}
+
+.aura-about-license-text {
+  padding: 0.6rem 0.7rem;
+  font-size: 0.72rem;
+  line-height: 1.6;
+  color: rgba(0, 0, 0, 0.5);
+}
+
+/* 导入/导出配置: 按钮行 + 状态文字 */
+.aura-about-config-io {
+  display: flex;
+  align-items: center;
+  margin-top: 0.55rem;
+  padding: 0 0.7rem 0.2rem;
+}
+
+.aura-about-config-io-status {
+  margin-left: 0.75rem;
+  font-size: 12px;
+  color: var(--audit-success);
+  word-break: break-all;
+}
+
+/* 功能清单 (与 README 保持一致): 两栏排布, 已完成的打蓝绿勾 */
+.aura-about-features {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0.55rem 0.7rem 0.3rem;
+}
+
+.aura-about-feature {
+  display: inline-flex;
+  align-items: baseline;
+  flex: 1 1 46%;
+  min-width: 230px;
+  margin: 0 0.5rem 0.4rem 0;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--audit-text);
+}
+
+.aura-about-feature-mark {
+  flex: 0 0 auto;
+  margin-right: 0.35rem;
+  font-weight: 700;
+}
+
+.aura-about-feature-done .aura-about-feature-mark {
+  color: var(--audit-success);
+}
+
+.aura-about-feature-todo .aura-about-feature-mark {
+  color: var(--audit-gray);
+}
+
+.aura-about-panel-hint {
+  font-size: 0.68rem;
+  color: var(--audit-muted);
+}
+
+/* 社群与链接 */
+.aura-about-links {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0.6rem 0.7rem;
+}
+
+.aura-about-link {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0.5rem 0.4rem 0;
+  padding: 0.22rem 0.55rem;
+  font-size: 0.72rem;
+  color: var(--audit-primary);
+  background: rgba(33, 143, 255, 0.08);
+  border: 1px solid rgba(33, 143, 255, 0.25);
+  border-radius: 999px;
+  text-decoration: none;
+}
+
+.aura-about-link:hover {
+  background: rgba(33, 143, 255, 0.16);
+  color: var(--audit-primary-strong, #1b7fe6);
+}
+
+/* ===== 指令审计子页样式 ===== */
+
+/*
+ * 设计说明 —— 浅色精修版
+ *
+ * 管家窗口固定 880x600 (小屏缩放到 704x480), 页面纵向滚动, 不可拉伸。
+ * 结构: 页头 -> 统计条 -> 可折叠「采集设置」 -> 面板 (筛选 / 双栏 / 页脚)
+ * 行内不再展开详情 (窗口太小看不全), 改为每行最右「详情」按钮弹出模态框,
+ * 事件列表与详情分别滚动, 可通过弹窗放大查看 JSON。
+ */
+
+/* 审计子页容器: 透明底, 透出子页容器的浅蓝加白 */
+.aura-audit-form {
+  padding: 0 25px 23px;
+  color: var(--audit-text);
+  background: transparent;
+  border-radius: 12px;
+}
+
+/* ---------- 页头 ---------- */
+
+.aura-audit-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 17px;
+}
+
+.aura-audit-heading {
+  display: flex;
+  align-items: center;
+}
+
+.aura-audit-live {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 14px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(5, 150, 105, 0.1);
+  color: #087555;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.aura-audit-live i {
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--audit-success);
+}
+
+.aura-audit-live[hidden],
+.aura-audit-settings[hidden] {
+  display: none;
+}
+
+.aura-audit-hero-text {
+  min-width: 0;
+}
+
+.aura-audit-hero-title {
+  margin: 0;
+  font-size: 31px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--audit-text);
+  display: flex;
+  align-items: center;
+}
+
+/* 运行指示灯: 呼吸动画, 表明采集在跑 */
+.aura-audit-hero-live {
+  position: relative;
+  margin-left: 0.45rem;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--audit-success);
+  flex: 0 0 auto;
+}
+
+.aura-audit-hero-live::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: var(--audit-success);
+  opacity: 0.35;
+  animation: aura-live-pulse 2s ease-out infinite;
+}
+
+@keyframes aura-live-pulse {
+  0% { transform: scale(0.6); opacity: 0.45; }
+  70% { transform: scale(1.5); opacity: 0; }
+  100% { transform: scale(1.5); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aura-audit-hero-live::after { animation: none; }
+}
+
+.aura-audit-hero-desc {
+  margin: 0.3rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1.55;
+  color: var(--audit-muted);
+}
+
+.aura-audit-hero-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  margin: 4px 0 4px auto;
+}
+
+.aura-audit-hero-actions > * + *,
+.aura-audit-footer-actions > * + * {
+  margin-left: 7px;
+}
+
+/*
+ * 间距一律用 margin 而不是 flex 的 gap: 管家内置的 Chromium 版本较老,
+ * 不支持 flex gap, 三个按钮会贴在一起 (grid 的 gap 没有这个问题)。
+ */
+.aura-audit-icon-btn + .aura-audit-icon-btn {
+  margin-left: 0.45rem;
+}
+
+/* ---------- 按钮 ---------- */
+
+.aura-audit-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.76rem;
+  line-height: 1.2;
+  color: var(--audit-text);
+  background: var(--audit-bg);
+  border: 1px solid var(--audit-border-strong);
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.08s;
+}
+
+.aura-audit-btn:hover {
+  background: var(--audit-surface-2);
+  border-color: var(--audit-primary);
+  color: var(--audit-primary);
+}
+
+.aura-audit-btn:active {
+  transform: translateY(1px);
+}
+
+/* 页头右上角的纯图标按钮 (刷新 / 导出 / 清空) */
+.aura-audit-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  color: var(--audit-text);
+  background: var(--audit-bg);
+  border: 1px solid var(--audit-border-strong);
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.08s;
+}
+
+.aura-audit-icon-btn:hover {
+  color: var(--audit-primary);
+  background: var(--audit-surface-2);
+  border-color: var(--audit-primary);
+}
+
+.aura-audit-icon-btn:active {
+  transform: translateY(1px);
+}
+
+.aura-audit-btn-svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+.aura-audit-icon-btn-danger {
+  color: var(--audit-danger);
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+.aura-audit-icon-btn-danger:hover {
+  color: #fff;
+  background: var(--audit-danger);
+  border-color: var(--audit-danger);
+}
+
+.aura-audit-btn-sm {
+  padding: 0.18rem 0.42rem;
+  font-size: 0.72rem;
+}
+
+.aura-audit-btn-danger {
+  color: var(--audit-danger);
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+.aura-audit-btn-danger:hover {
+  color: #fff;
+  background: var(--audit-danger);
+  border-color: var(--audit-danger);
+}
+
+/* ---------- 统计卡片 ---------- */
+
+.aura-audit-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+}
+
+.aura-audit-stat {
+  position: relative;
+  padding: 0.5rem 0.6rem 0.45rem;
+  background: linear-gradient(180deg, var(--audit-surface), transparent);
+  border: 1px solid var(--audit-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.aura-audit-stat::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: var(--audit-gray);
+}
+
+.aura-audit-stat[data-sev="primary"]::before { background: var(--audit-primary); }
+.aura-audit-stat[data-sev="danger"]::before { background: var(--audit-danger); }
+.aura-audit-stat[data-sev="warning"]::before { background: var(--audit-warning); }
+.aura-audit-stat[data-sev="info"]::before { background: var(--audit-info); }
+.aura-audit-stat[data-sev="secondary"]::before { background: var(--audit-gray); }
+
+.aura-audit-stat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.aura-audit-stat-label {
+  font-size: 0.68rem;
+  letter-spacing: 0.02em;
+  color: var(--audit-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aura-audit-stat-dot {
+  flex: 0 0 auto;
+  margin-left: 0.3rem;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--audit-border-strong);
+}
+
+.aura-audit-stat[data-sev="primary"] .aura-audit-stat-dot { background: var(--audit-primary); }
+.aura-audit-stat[data-sev="danger"] .aura-audit-stat-dot { background: var(--audit-danger); }
+.aura-audit-stat[data-sev="warning"] .aura-audit-stat-dot { background: var(--audit-warning); }
+.aura-audit-stat[data-sev="info"] .aura-audit-stat-dot { background: var(--audit-info); }
+
+.aura-audit-stat-value {
+  margin-top: 0.18rem;
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--audit-text);
+}
+
+.aura-audit-stat[data-sev="primary"] .aura-audit-stat-value { color: var(--audit-primary); }
+.aura-audit-stat[data-sev="danger"] .aura-audit-stat-value { color: var(--audit-danger); }
+.aura-audit-stat[data-sev="warning"] .aura-audit-stat-value { color: var(--audit-warning); }
+.aura-audit-stat[data-sev="info"] .aura-audit-stat-value { color: var(--audit-info); }
+.aura-audit-stat[data-sev="secondary"] .aura-audit-stat-value { color: var(--audit-muted); }
+
+.aura-audit-stat-sub {
+  margin-left: 0.25rem;
+  font-size: 0.66rem;
+  font-weight: 500;
+  color: var(--audit-muted);
+}
+
+/* ---------- 采集设置 (可折叠) ---------- */
+
+.aura-audit-settings {
+  margin-top: 0.75rem;
+  background: var(--audit-panel);
+  border: 1px solid var(--audit-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.aura-audit-settings-summary {
+  display: flex;
+  align-items: center;
+  padding: 0.5rem 0.7rem;
+  background: var(--audit-surface);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.aura-audit-settings-summary::-webkit-details-marker {
+  display: none;
+}
+
+.aura-audit-settings-summary:hover {
+  background: var(--audit-surface-2);
+}
+
+.aura-audit-settings-caret {
+  flex: 0 0 auto;
+  width: 0;
+  height: 0;
+  border-top: 3.5px solid transparent;
+  border-bottom: 3.5px solid transparent;
+  border-left: 4px solid var(--audit-muted);
+  transition: transform 0.15s;
+}
+
+.aura-audit-settings[open] .aura-audit-settings-caret {
+  transform: rotate(90deg);
+}
+
+.aura-audit-settings-title {
+  margin-left: 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--audit-text);
+}
+
+.aura-audit-settings-sub {
+  margin-left: 0.45rem;
+  font-size: 0.7rem;
+  color: var(--audit-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aura-audit-settings-body {
+  padding: 0 1rem 0.5rem;
+  border-top: 1px solid var(--audit-border);
+}
+
+/* 折叠卡里的设置项要更紧凑 (全局 .aura-settings-entry 是 1.5rem 间距) */
+.aura-audit-settings-body .aura-settings-entry {
+  margin-top: 0;
+  padding: 0.85rem 0;
+}
+
+.aura-audit-settings-body .aura-settings-entry + .aura-settings-entry {
+  border-top: 1px solid var(--audit-border);
+}
+
+.aura-audit-settings-body .aura-settings-entry-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--audit-text);
+}
+
+.aura-audit-settings-body .aura-settings-entry-desc {
+  margin-top: 0.3rem;
+  font-size: 0.8rem;
+  line-height: 1.65;
+  color: #46576b;
+  opacity: 1;
+}
+
+/* ---------- 面板 ---------- */
+
+.aura-audit-panel {
+  margin-top: 0.75rem;
+  background: var(--audit-panel);
+  border: 1px solid var(--audit-border);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -20px rgba(15, 23, 42, 0.35);
+}
+
+.aura-audit-split {
+  position: relative;
+  height: calc(100vh - 285px);
+  min-height: 180px;
+  max-height: 720px;
+  overflow: hidden;
+  background: var(--audit-surface);
+}
+
+.aura-audit-events,
+.aura-audit-detail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.aura-audit-events {
+  width: 100%;
+  height: 100%;
+  transition: width 220ms ease;
+}
+
+.aura-audit-detail {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 52%;
+  min-width: 300px;
+  max-width: 100%;
+  background: rgba(255, 255, 255, 0.96);
+  border-left: 1px solid var(--audit-border);
+  box-shadow: -8px 0 24px rgba(45, 77, 113, 0.08);
+  transform: translateX(100%);
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 220ms ease, visibility 0s 220ms;
+}
+
+.is-detail-open .aura-audit-events {
+  width: 48%;
+}
+
+.is-detail-open .aura-audit-detail {
+  transform: translateX(0);
+  visibility: visible;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+
+.aura-audit-detail-close {
+  flex: 0 0 28px;
+  height: 28px;
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: #46576b;
+  background: rgba(33, 143, 255, 0.07);
+  font-size: 23px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.aura-audit-detail-close:hover {
+  color: var(--audit-primary);
+  background: rgba(33, 143, 255, 0.14);
+}
+
+#auditDetailActions {
+  margin-left: auto;
+}
+
+#auditEventCount {
+  display: inline-block;
+  min-width: 24px;
+  margin-left: 7px;
+  padding: 2px 7px;
+  border-radius: 20px;
+  color: #2076c7;
+  background: rgba(33, 143, 255, 0.09);
+  font-size: 11px;
+  text-align: center;
+}
+
+.aura-audit-list-hint {
+  color: #62758b;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.is-detail-open .aura-audit-list-hint {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aura-audit-events, .aura-audit-detail {
+    transition: none;
+  }
+}
+
+.aura-audit-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  min-height: 40px;
+  margin: 0;
+  padding: 0.35rem 0.7rem;
+  border-bottom: 1px solid var(--audit-border);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--audit-text);
+  background: var(--audit-surface);
+}
+
+.aura-audit-pane-head h4 {
+  margin: 0;
+  font: inherit;
+}
+
+#auditDetailActions[hidden] {
+  display: none;
+}
+
+.aura-audit-pane-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.aura-audit-event {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 55px;
+  padding: 8px 15px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--audit-border);
+  background: transparent;
+  text-align: left;
+  color: var(--audit-text);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.aura-audit-event:hover {
+  background: rgba(33, 143, 255, 0.045);
+}
+
+.aura-audit-event[aria-pressed="true"] {
+  background: rgba(33, 143, 255, 0.1);
+  border-left-color: var(--audit-primary);
+}
+
+.aura-audit-event:focus {
+  outline: 1px solid var(--audit-primary);
+  outline-offset: -2px;
+}
+
+.aura-audit-event-summary {
+  min-width: 0;
+  margin-right: 0.35rem;
+}
+
+.aura-audit-event-name,
+.aura-audit-event-meta {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aura-audit-event-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.aura-audit-event-meta {
+  margin-top: 0.18rem;
+  font-size: 0.72rem;
+  color: #62758b;
+}
+
+.aura-audit-event-badges {
+  flex: 0 0 auto;
+}
+
+.aura-audit-detail .aura-audit-pane-scroll {
+  padding: 6px 15px 11px;
+  overflow-wrap: break-word;
+}
+
+.aura-audit-detail-name {
+  margin: 0 0 0.35rem;
+  font-size: 19px;
+}
+
+.aura-audit-detail-command,
+.aura-audit-detail-empty {
+  font-size: 0.74rem;
+  color: var(--audit-muted);
+}
+
+.aura-audit-detail-meta {
+  margin: 0.4rem 0 0.55rem;
+}
+
+.aura-audit-detail-meta .aura-audit-meta-row,
+.aura-audit-detail-meta .aura-audit-meta-row + .aura-audit-meta-row {
+  border-top: 0;
+  padding: 2px 0;
+}
+
+.aura-audit-detail-meta .aura-audit-meta-key {
+  flex-basis: 86px;
+}
+
+.aura-audit-split .aura-audit-pill {
+  border-radius: 4px;
+}
+
+.aura-audit-form .aura-audit-panel {
+  background: var(--audit-surface);
+}
+
+/* ---------- 筛选栏 ---------- */
+
+.aura-audit-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 11px 13px;
+  background: var(--audit-surface);
+  border-bottom: 1px solid var(--audit-border);
+}
+
+.aura-audit-unknown {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--audit-muted);
+}
+
+.aura-audit-unknown input {
+  margin: 0 5px 0 4px;
+}
+
+.aura-audit-hero-actions .aura-audit-btn,
+.aura-audit-footer-actions .aura-audit-btn,
+.aura-about-actions .aura-audit-btn,
+#auditDetailCopy {
+  min-height: 33px;
+  padding: 6px 11px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.aura-audit-form .aura-audit-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.aura-audit-clear-btn {
+  color: var(--audit-danger);
+}
+
+.aura-audit-filters .aura-audit-search,
+.aura-audit-filters .aura-audit-select {
+  min-height: 34px;
+  border-radius: 6px;
+}
+
+.aura-audit-detail .aura-audit-pane-head {
+  border: none;
+  background: transparent;
+  min-height: 45px;
+  padding: 6px 15px 1px;
+}
+
+/* 同上: 用 margin 代替 flex gap (老 Chromium 不支持) */
+.aura-audit-filters > * + * {
+  margin-left: 0.4rem;
+}
+
+/* 搜索框: 图标是装饰, 真正执行搜索的是右侧「搜索」按钮 */
+.aura-audit-search {
+  display: flex;
+  align-items: center;
+  flex: 1 1 180px;
+  min-width: 140px;
+  margin: 0;
+  padding: 0 0.25rem;
+  background: var(--audit-bg);
+  border: 1px solid var(--audit-border-strong);
+  border-radius: 8px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.aura-audit-search:focus-within {
+  border-color: var(--audit-primary);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+}
+
+.aura-audit-search-ico {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.15rem 0 0.3rem;
+  color: var(--audit-muted);
+}
+
+.aura-audit-search-ico svg {
+  width: 12px;
+  height: 12px;
+  fill: var(--audit-muted);
+}
+
+.aura-audit-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.32rem 0.3rem;
+  font-size: 0.76rem;
+  color: var(--audit-text);
+  background: none;
+  border: none;
+  outline: none;
+}
+
+.aura-audit-search input::placeholder {
+  color: var(--audit-muted);
+  opacity: 0.75;
+}
+
+.aura-audit-search-clear {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin-right: 0.15rem;
+  border: none;
+  background: var(--audit-surface-2);
+  color: var(--audit-muted);
+  border-radius: 50%;
+  font-size: 0.66rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.aura-audit-search-clear:hover {
+  color: var(--audit-danger);
+  background: rgba(220, 38, 38, 0.12);
+}
+
+.aura-audit-search.has-value .aura-audit-search-clear {
+  display: inline-flex;
+}
+
+/* 「搜索」按钮: 主题蓝实心, 与 authDialog 确认按钮同一套配色 */
+.aura-audit-search-go {
+  flex: 0 0 auto;
+  padding: 0.32rem 0.75rem;
+  font-size: 0.76rem;
+  color: #fff;
+  background: linear-gradient(135deg, #218fff 0%, #3fbaff 100%);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: box-shadow 0.15s, transform 0.08s, filter 0.15s;
+}
+
+.aura-audit-search-go:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 0 0 2px rgba(33, 143, 255, 0.22);
+}
+
+.aura-audit-search-go:active {
+  transform: translateY(1px);
+}
+
+.aura-audit-select {
+  flex: 0 1 auto;
+  max-width: 132px;
+  padding: 0.32rem 1.35rem 0.32rem 0.45rem;
+  font-size: 0.74rem;
+  color: var(--audit-text);
+  background-color: var(--audit-bg);
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%236b7280' d='M8 11L3 6h10z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.4rem center;
+  background-size: 9px;
+  border: 1px solid var(--audit-border-strong);
+  border-radius: 8px;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
+.aura-audit-select:focus {
+  border-color: var(--audit-primary);
+  outline: none;
+}
+
+/* 「仅未识别」开关: 用类名切激活态, 不依赖 :has() */
+.aura-audit-chip {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 0.32rem 0.55rem;
+  font-size: 0.74rem;
+  color: var(--audit-muted);
+  background: var(--audit-bg);
+  border: 1px solid var(--audit-border-strong);
+  border-radius: 999px;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.aura-audit-chip-input {
+  display: none;
+}
+
+.aura-audit-chip-dot {
+  margin-right: 0.3rem;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--audit-border-strong);
+  transition: background 0.15s, box-shadow 0.15s;
+}
+
+.aura-audit-chip.is-on {
+  color: var(--audit-warning);
+  background: rgba(217, 119, 6, 0.08);
+  border-color: rgba(217, 119, 6, 0.45);
+}
+
+.aura-audit-chip.is-on .aura-audit-chip-dot {
+  background: var(--audit-warning);
+  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.14);
+}
+
+.aura-audit-pill {
+  display: inline-block;
+  padding: 0.1rem 0.42rem;
+  font-size: 0.68rem;
+  line-height: 1.5;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.aura-audit-pill[data-tone="danger"] {
+  color: var(--audit-danger);
+  background: rgba(220, 38, 38, 0.08);
+  border-color: rgba(220, 38, 38, 0.25);
+}
+
+.aura-audit-pill[data-tone="warning"] {
+  color: var(--audit-warning);
+  background: rgba(217, 119, 6, 0.08);
+  border-color: rgba(217, 119, 6, 0.25);
+}
+
+.aura-audit-pill[data-tone="primary"] {
+  color: var(--audit-primary);
+  background: rgba(37, 99, 235, 0.08);
+  border-color: rgba(37, 99, 235, 0.25);
+}
+
+.aura-audit-pill[data-tone="info"] {
+  color: var(--audit-info);
+  background: rgba(8, 145, 178, 0.08);
+  border-color: rgba(8, 145, 178, 0.25);
+}
+
+.aura-audit-pill[data-tone="secondary"] {
+  color: var(--audit-muted);
+  background: rgba(107, 114, 128, 0.08);
+  border-color: rgba(107, 114, 128, 0.25);
+}
+
+/* ---------- 弹出详情 (Modal) ---------- */
+
+.aura-audit-modal {
+  /*
+   * 定位说明: 必须用 absolute 而不是 fixed。
+   * 管家页面外层 (.aura-config-page-root) 常驻 transform: scale(1),
+   * 这会让 position:fixed 改为相对该容器定位 —— 结果弹窗被钉在整份文档的
+   * 末尾/中部, 表现为"飞到下面去了"。
+   * 正确做法与身份验证弹窗 (authDialog.css) 一致: 挂在窗口大小、不滚动的
+   * .aura-config-page-root 里, 用 absolute + 100% 铺满可视区。
+   */
+  --audit-bg: #ffffff;
+  --audit-panel: #ffffff;
+  --audit-panel-2: #f8f9fa;
+  --audit-surface: #f8f9fa;
+  --audit-surface-2: #eef1f4;
+  --audit-border: rgba(15, 23, 42, 0.1);
+  --audit-border-strong: rgba(15, 23, 42, 0.2);
+  --audit-text: rgba(0, 0, 0, 0.8);
+  --audit-muted: rgba(0, 0, 0, 0.5);
+  --audit-primary: #218fff;
+  --audit-danger: #dc2626;
+  --audit-warning: #d97706;
+  --audit-info: #0891b2;
+  --audit-success: #059669;
+  --audit-purple: #7c3aed;
+  --audit-gray: #94a3b8;
+
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+  /* 遮罩调轻: 压暗背景但不至于和页面反差过大 */
+  background: rgba(15, 23, 42, 0.28);
+  animation: aura-modal-in 0.14s ease-out;
+}
+
+@keyframes aura-modal-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.aura-audit-modal-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 680px;
+  max-height: 86vh;
+  background: var(--audit-bg);
+  border: 1px solid var(--audit-border-strong);
+  border-radius: 12px;
+  box-shadow: 0 24px 60px -12px rgba(15, 23, 42, 0.45);
+  overflow: hidden;
+  animation: aura-modal-pop 0.16s ease-out;
+}
+
+@keyframes aura-modal-pop {
+  from { transform: translateY(8px) scale(0.985); opacity: 0.6; }
+  to { transform: none; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aura-audit-modal, .aura-audit-modal-card { animation: none; }
+}
+
+.aura-audit-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 0.7rem 0.85rem;
+  background: var(--audit-surface);
+  border-bottom: 1px solid var(--audit-border);
+}
+
+.aura-audit-modal-close {
+  margin-left: 0.6rem;
+}
+
+.aura-audit-modal-title {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--audit-text);
+}
+
+.aura-audit-modal-sub {
+  margin: 0.15rem 0 0;
+  font-family: var(--audit-mono);
+  font-size: 0.7rem;
+  color: var(--audit-muted);
+}
+
+/* 关闭按钮: 只有一个大号 ✕, 不带文字 */
+.aura-audit-modal-close {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+  font-size: 1.05rem;
+  line-height: 1;
+  color: var(--audit-muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+.aura-audit-modal-close:hover {
+  color: var(--audit-danger);
+  background: rgba(220, 38, 38, 0.08);
+  border-color: transparent;
+}
+
+/* 元信息: 键值两栏。左侧标签固定宽, 右侧长值在自身格子里折行 */
+.aura-audit-modal-meta {
+  margin: 0.6rem 0.85rem 0.6rem;
+  padding: 0.3rem 0.6rem;
+  background: var(--audit-surface);
+  border: 1px solid var(--audit-border);
+  border-radius: 8px;
+}
+
+.aura-audit-meta-row {
+  display: flex;
+  align-items: baseline;
+  padding: 0.22rem 0;
+}
+
+.aura-audit-meta-row + .aura-audit-meta-row {
+  border-top: 1px dashed var(--audit-border);
+}
+
+.aura-audit-meta-key {
+  flex: 0 0 3.6em;
+  font-size: 0.7rem;
+  color: var(--audit-muted);
+}
+
+.aura-audit-meta-val {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 0.5rem;
+  font-family: var(--audit-mono);
+  font-size: 0.7rem;
+  line-height: 1.5;
+  color: var(--audit-text);
+  word-break: break-all;
+}
+
+/*
+ * 弹窗能滚动的关键: 卡片是纵向 flex 且限高了 (max-height: 86vh),
+ * 滚动区必须 flex: 1 + min-height: 0 才会被压缩到出现滚动条 ——
+ * 缺了 min-height: 0, 内容会把卡片撑高, 底部(含按钮)直接被截掉。
+ */
+.aura-audit-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 0.85rem 0.85rem;
+  overflow: auto;
+}
+
+.aura-audit-json {
+  margin: 0;
+  padding: 0.55rem 0.65rem;
+  font-family: var(--audit-mono);
+  font-size: 0.69rem;
+  line-height: 1.55;
+  color: #334155;
+  /* 只比卡片底色深一丁点, 避免大色块反差 */
+  background: #fbfcfe;
+  border: 1px solid var(--audit-border);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.aura-audit-json::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.aura-audit-json::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.18);
+  border-radius: 6px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.aura-json-key { color: var(--audit-purple); }
+.aura-json-str { color: var(--audit-success); }
+.aura-json-num { color: var(--audit-primary); }
+.aura-json-bool { color: var(--audit-warning); }
+.aura-json-null { color: var(--audit-gray); font-style: italic; }
+
+.aura-audit-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  padding: 0.55rem 0.85rem;
+  background: var(--audit-surface);
+  border-top: 1px solid var(--audit-border);
+}
+
+/* ---------- 空状态 ---------- */
+
+.aura-audit-empty {
+  padding: 2.4rem 1rem;
+  text-align: center;
+}
+
+.aura-audit-empty-ico {
+  font-size: 1.8rem;
+  line-height: 1;
+  color: var(--audit-border-strong);
+}
+
+.aura-audit-empty-title {
+  margin-top: 0.55rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--audit-muted);
+}
+
+.aura-audit-empty-desc {
+  margin-top: 0.2rem;
+  font-size: 0.72rem;
+  color: var(--audit-muted);
+  opacity: 0.7;
+}
+
+/* ---------- 面板页脚 ---------- */
+
+.aura-audit-panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.42rem 0.7rem;
+  font-size: 0.7rem;
+  color: var(--audit-muted);
+  background: var(--audit-surface);
+  border-top: 1px solid var(--audit-border);
+}
+
+.aura-audit-count {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.aura-audit-logpath {
+  margin-left: 0.5rem;
+  font-family: var(--audit-mono);
+  font-size: 0.65rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

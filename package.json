@@ -1,0 +1,34 @@
+{
+  "name": "aurasuite",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AuraSuite - 希沃管家增强控制台 (统一控制器 + 内嵌注入载荷)",
+  "license": "GPL-3.0-or-later",
+  "author": "HugoAura-CE contributors",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "packages/shared",
+    "packages/payload",
+    "packages/controller",
+    "tools/installer"
+  ],
+  "scripts": {
+    "build": "tsc --build packages/shared packages/controller tools/installer && node tools/copy-assets.js",
+    "build:clean": "tsc --build --clean packages/shared packages/controller tools/installer",
+    "typecheck": "tsc --build --dry packages/shared packages/controller tools/installer",
+    "typecheck:payload": "tsc --noEmit -p packages/payload/tsconfig.json",
+    "test": "node --test \"packages/payload/test/*.test.js\" \"tools/installer/test/*.test.js\"",
+    "test:payload": "node --test \"packages/payload/test/*.test.js\"",
+    "test:installer": "node --test \"tools/installer/test/*.test.js\"",
+    "start": "npm run build && electron packages/controller",
+    "lint": "eslint packages/*/src --ext .ts,.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "electron": "^36.3.2",
+    "typescript": "^5.7.2"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "allowJs": true,
+    "checkJs": false,
+    // payload 是上游平移过来的运行时 JS, 源码带 @ts-check 注释,
+    // 直接纳入 tsc --build 会因上游既有的类型松散 (如 EventTarget.closest)
+    // 而整包失败。payload 不参与产物构建, 只做独立的可选类型巡检。
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.js", "src/**/*.ts", "src/**/*.d.ts"]
+}

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    />
+    <title>AuraSuite 控制台</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark"></span>
+        <h1>AuraSuite</h1>
+        <span class="version" id="version">—</span>
+      </div>
+      <div class="target" id="target-status">正在探测希沃管家状态…</div>
+    </header>
+
+    <main class="layout">
+      <nav class="sidebar" id="sidebar"></nav>
+      <section class="content" id="content">
+        <p class="placeholder">P1 起此处渲染功能清单与开关。</p>
+      </section>
+    </main>
+
+    <footer class="statusbar">
+      <span id="status-text">就绪</span>
+      <span class="spacer"></span>
+      <span id="aura-version"></span>
+    </footer>
+
+    <script src="./renderer.js"></script>
+  </body>
+</html>

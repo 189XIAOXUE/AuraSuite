@@ -1,0 +1,72 @@
+import { contextBridge, ipcRenderer } from "electron";
+import {
+  AURASUITE_VERSION,
+  CONTROLLER_TO_PAYLOAD,
+  PAYLOAD_TO_CONTROLLER,
+  type FeatureManifest,
+  type AuditRecord,
+  type TargetStatus,
+  type AuraConfig,
+} from "@aurasuite/shared";
+
+/**
+ * 渲染进程可见的 API 面。
+ *
+ * 渲染层不直接持有 ipcRenderer, 全部经由 preload 暴露的窄接口,
+ * 便于 P2 之后把「控制台 → 载荷」的通道替换为本地 socket 而不改渲染层。
+ */
+const api = {
+  version: AURASUITE_VERSION,
+
+  /** 取功能清单 (P1 声明式 manifest) */
+  getManifest: (): Promise<FeatureManifest> =>
+    ipcRenderer.invoke(CONTROLLER_TO_PAYLOAD.GET_MANIFEST),
+
+  /** 按功能 id 切换开关 (主进程负责定位配置路径与依赖校验) */
+  setFeature: (id: string, value: boolean): Promise<boolean> =>
+    ipcRenderer.invoke(CONTROLLER_TO_PAYLOAD.SET_FEATURE, { id, value }),
+
+  /** 取当前配置 */
+  getConfig: (): Promise<AuraConfig> =>
+    ipcRenderer.invoke(CONTROLLER_TO_PAYLOAD.GET_CONFIG),
+
+  /** 写配置 (整份提交, 由主进程做合并与校验) */
+  setConfig: (config: AuraConfig): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke(CONTROLLER_TO_PAYLOAD.SET_CONFIG, config),
+
+  /** 重启希沃管家使配置生效 */
+  restartTarget: (): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke(CONTROLLER_TO_PAYLOAD.RESTART_TARGET),
+
+  /** 读审计日志 */
+  getAuditLog: (file?: string): Promise<AuditRecord[]> =>
+    ipcRenderer.invoke(CONTROLLER_TO_PAYLOAD.GET_AUDIT_LOG, file),
+
+  /** 清空审计日志 */
+  clearAuditLog: (file?: string): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke(CONTROLLER_TO_PAYLOAD.CLEAR_AUDIT_LOG, file),
+
+  /** 导出审计日志 */
+  exportAuditLog: (file?: string): Promise<{ ok: boolean; path?: string }> =>
+    ipcRenderer.invoke(CONTROLLER_TO_PAYLOAD.EXPORT_AUDIT_LOG, file),
+
+  /** 取目标 (希沃管家 + Aikari) 状态 */
+  getTargetStatus: (): Promise<TargetStatus> =>
+    ipcRenderer.invoke(CONTROLLER_TO_PAYLOAD.GET_TARGET_STATUS),
+
+  /** 订阅载荷侧事件 */
+  on: (
+    channel: string,
+    handler: (payload: unknown) => void
+  ): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, data: unknown) =>
+      handler(data);
+    ipcRenderer.on(channel, listener);
+    return () => ipcRenderer.removeListener(channel, listener);
+  },
+};
+
+contextBridge.exposeInMainWorld("aurasuite", api);
+
+export type AuraSuiteApi = typeof api;
+export { PAYLOAD_TO_CONTROLLER };

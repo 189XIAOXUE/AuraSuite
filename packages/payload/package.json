@@ -1,0 +1,11 @@
+{
+  "name": "@aurasuite/payload",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AuraSuite 注入载荷 —— 注入进希沃管家 Electron 进程执行的功能层",
+  "license": "GPL-3.0-or-later",
+  "main": "src/core/hook.js",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  }
+}

@@ -1,0 +1,140 @@
+{
+  "rewrite": {
+    "vendor/passwordValidation": {
+      "enabled": true,
+      "type": "customPassword",
+      "customPassword": {
+        "passwordWithSalt": "89f6c4d57d0202a05c32d37cc6a2c6a0",
+        "salt": "aura"
+      },
+      "authModeRewrite": "default"
+    },
+    "vendor/screenLock": {
+      "enabled": true,
+      "fastfail": false,
+      "showDirectUnlock": false,
+      "clickBtnToExit": true,
+      "disableKeyboardHook": false,
+      "disablePasswordUnlock": false,
+      "passwordOverrideEnabled": false,
+      "passwordOverrideHash": "",
+      "authRewriteType": "customActivationCode",
+      "noActivationCodeReset": false,
+      "customActivationCode": {
+        "activationCodeWithSalt": "cbbd87c419b1c2dbc412ae238f1f4be3"
+      }
+    }
+  },
+  "networkRewrite": {
+    "disableFriday": {
+      "enabled": true
+    },
+    "disableBuglyReport": {
+      "enabled": true
+    },
+    "disableBehaviorAudit": {
+      "enabled": true
+    },
+    "disableAppUpdate": {
+      "enabled": false
+    },
+    "appearance/switchUsbInsertPromptBtn": {
+      "enabled": false,
+      "mode": "switch"
+    },
+    "appearance/banAdBlockPrompt": {
+      "enabled": false
+    },
+    "appearance/keepLoginEntry": {
+      "enabled": false
+    },
+    "appearance/customScreenLockBg": {
+      "enabled": false,
+      "backgroundPath": ""
+    },
+    "appearance/hideCountdown": {
+      "enabled": false
+    },
+    "appearance/autoOpenUsb": {
+      "enabled": false
+    },
+    "appearance/hideFastToolbar": {
+      "enabled": false
+    },
+    "appearance/hideDesktopNotification": {
+      "enabled": false
+    },
+    "appearance/hideDeviceLinkNotify": {
+      "enabled": false
+    },
+    "appearance/keepPasswordUnlock": {
+      "enabled": false
+    }
+  },
+  "ssa": {
+    "ux": {
+      "easiAssistant": {
+        "autoHide": false,
+        "notDisplay": false
+      }
+    }
+  },
+  "auraSettings": {
+    "settingsPasswordEnabled": false,
+    "settingsPasswordWithSalt": "32703D292460CC9A3B867494D6AD9A8E4A3ADF0FAA4D6867BC4D412CC3927D02E47C6D0B1763BB53E57B2241C6193433561CDA09D7C48CA03983072B876F0965",
+    "encryptConfig": false,
+    "disableScreenSaver": false,
+    "fakeScreenSaverState": true,
+    "disableWindowTopmost": false,
+    "keepLoginOnLock": false,
+    "disableUpdate": false,
+    "cloudUpdateIntercept": {
+      "enabled": false,
+      "mode": "block",
+      "extraBlockUrls": []
+    },
+    "screenPeekDetector": {
+      "enabled": false,
+      "logPeekEvents": true,
+      "processNames": ["screenCapture.exe"],
+      "pollIntervalMs": 2000
+    },
+    "preventBootLock": {
+      "enabled": false,
+      "graceSeconds": 30
+    },
+    "powerOffIntercept": {
+      "enabled": false
+    },
+    "lockScreenIntercept": {
+      "enabled": false,
+      "mode": "block"
+    },
+    "cloudCommandAudit": {
+      "enabled": true,
+      "retentionDays": 7,
+      "tapAllChannels": true,
+      "refreshOnInstall": true,
+      "auditHttpResponses": true
+    },
+    "unlockAudit": {
+      "enabled": false
+    },
+    "telemetry": {
+      "enabled": false
+    },
+    "appearance": {
+      "appBar": {
+        "actionBtnsOnRight": false
+      }
+    },
+    "uiAccessMethod": {
+      "showEntryIcon": true,
+      "fallbackAccessMethods": {
+        "hotkey": false,
+        "touch": false
+      }
+    }
+  },
+  "devTools": false
+}

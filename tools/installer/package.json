@@ -1,0 +1,13 @@
+{
+  "name": "@aurasuite/installer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AuraSuite 安装更新引擎 —— Node 化的 asar patch / 下载 / 备份还原",
+  "license": "GPL-3.0-or-later",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc --build",
+    "clean": "tsc --build --clean"
+  }
+}

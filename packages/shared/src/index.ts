@@ -1,0 +1,180 @@
+/**
+ * AuraSuite 共享契约 —— payload (注入进希沃管家) 与 controller (独立进程)
+ * 之间的唯一事实来源。
+ *
+ * 任何一方改动协议, 必须先改这里, 避免再次出现 "package.json / preload.js /
+ * git tag 三处版本号对齐" 那类漂移。
+ */
+
+// ---------------------------------------------------------------------------
+// 版本
+// ---------------------------------------------------------------------------
+
+/** 单一版本号来源: 构建时由 tools/installer 注入, 禁止在别处硬编码 */
+export const AURASUITE_VERSION = "1.0.0";
+
+/** 已验证可注入的希沃管家版本 */
+export const VERIFIED_SEEWO_HUGO_VERSION = "v1.6.7.4018";
+
+// ---------------------------------------------------------------------------
+// 窗口标识
+// ---------------------------------------------------------------------------
+
+/** 注入载荷所知的希沃管家窗口名 (取自 windowName.split("_")[0]) */
+export type SeewoWindowName =
+  | "assistant"
+  | "desktopAssistant"
+  | "screenLock"
+  | "auraWsKeepAlive";
+
+/** AuraSuite 自有窗口 */
+export type AuraWindowName = "controller" | "console";
+
+// ---------------------------------------------------------------------------
+// IPC 通道
+// ---------------------------------------------------------------------------
+
+export const IPC = {
+  BASE: "$aura.base",
+  CONFIG: "$aura.config",
+  AUDIT: "$aura.audit",
+  AIKARI: "$aura.aikari",
+  DEBUG: "$aura.debug",
+  FS: "$aura.fs",
+  UPDATE: "$aura.update",
+} as const;
+
+export type IpcNamespace = (typeof IPC)[keyof typeof IPC];
+
+/** controller → payload 的请求通道 */
+export const CONTROLLER_TO_PAYLOAD = {
+  GET_MANIFEST: "$as.controller.getManifest",
+  GET_CONFIG: "$as.controller.getConfig",
+  SET_CONFIG: "$as.controller.setConfig",
+  SET_FEATURE: "$as.controller.setFeature",
+  RESTART_TARGET: "$as.controller.restartTarget",
+  GET_AUDIT_LOG: "$as.controller.getAuditLog",
+  CLEAR_AUDIT_LOG: "$as.controller.clearAuditLog",
+  EXPORT_AUDIT_LOG: "$as.controller.exportAuditLog",
+  GET_TARGET_STATUS: "$as.controller.getTargetStatus",
+} as const;
+
+/** payload → controller 的事件通道 */
+export const PAYLOAD_TO_CONTROLLER = {
+  CONFIG_CHANGED: "$as.payload.configChanged",
+  AUDIT_APPENDED: "$as.payload.auditAppended",
+  STATUS_CHANGED: "$as.payload.statusChanged",
+} as const;
+
+// ---------------------------------------------------------------------------
+// 功能清单 (P1 声明式 manifest 的类型契约)
+// ---------------------------------------------------------------------------
+
+/** 功能所属分类, 与控制台侧边栏一一对应 */
+export type FeatureCategory =
+  | "auth"
+  | "screenLock"
+  | "network"
+  | "telemetry"
+  | "appearance"
+  | "audit"
+  | "aikari"
+  | "system";
+
+export type FeatureValueType = "boolean" | "number" | "string" | "enum";
+
+/** 单个功能的声明 */
+export interface FeatureDefinition {
+  /** 全局唯一 id, 同时作为配置文件里的键路径末段 */
+  id: string;
+  /** 分类 */
+  category: FeatureCategory;
+  /** 展示名 */
+  name: string;
+  /** 说明文案 */
+  description: string;
+  /** 值类型 */
+  type: FeatureValueType;
+  /** 默认值 */
+  defaultValue: boolean | number | string;
+  /** 枚举可选值 (type === "enum" 时必填) */
+  options?: string[];
+  /** 依赖的功能 id: 全部满足才启用该功能 */
+  requires?: string[];
+  /** 是否需要重启希沃管家才能生效 */
+  restart?: boolean;
+  /** 是否需要重载渲染进程 */
+  reload?: boolean;
+  /** 底层实现位置, 供诊断用: "main-process-hook" | "js-rewrite" | "ui-only" */
+  impl: "main-process-hook" | "js-rewrite" | "ui-only";
+  /** 关联的载荷模块路径 */
+  module?: string;
+}
+
+/** 功能清单整体 */
+export interface FeatureManifest {
+  version: string;
+  features: FeatureDefinition[];
+}
+
+// ---------------------------------------------------------------------------
+// 配置
+// ---------------------------------------------------------------------------
+
+export interface AuraConfig {
+  rewrite: Record<string, Record<string, unknown> & { enabled?: boolean }>;
+  networkRewrite: Record<string, Record<string, unknown> & { enabled?: boolean }>;
+  ssa: { ux: Record<string, Record<string, boolean>> };
+  auraSettings: {
+    settingsPasswordEnabled: boolean;
+    settingsPasswordWithSalt: string;
+    encryptConfig: boolean;
+    devTools?: boolean;
+    [key: string]: unknown;
+  };
+  devTools: boolean;
+  [key: string]: unknown;
+}
+
+// ---------------------------------------------------------------------------
+// 审计
+// ---------------------------------------------------------------------------
+
+export type AuditLogType = "command" | "peek" | "powerOff" | "lockScreen" | "unlock" | "outbound";
+
+export interface AuditRecord {
+  ts: number;
+  channel: string;
+  action: string;
+  method?: string;
+  actionOperator?: number | null;
+  operationLogId?: string;
+  hadLock?: boolean;
+  _logType: AuditLogType;
+  [key: string]: unknown;
+}
+
+// ---------------------------------------------------------------------------
+// 目标状态
+// ---------------------------------------------------------------------------
+
+export interface TargetStatus {
+  /** 希沃管家是否在运行 */
+  running: boolean;
+  /** 注入是否已生效 */
+  injected: boolean;
+  /** 管家版本 (若可探测) */
+  version?: string;
+  /** Aikari 状态 */
+  aikari: AikariStatus;
+}
+
+export interface AikariStatus {
+  installed: boolean;
+  detached: boolean;
+  connected: boolean;
+  launched: boolean;
+  status: "dead" | "running" | "notReady" | "downloading" | "installing" | "notInstalled";
+  version: string;
+  authToken: string;
+}
