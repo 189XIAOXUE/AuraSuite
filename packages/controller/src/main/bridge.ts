@@ -56,8 +56,19 @@ interface ManifestCategory {
   features: ManifestFeature[];
 }
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const manifestEngine = require("../manifest/index.js") as {
+/**
+ * 载荷侧 manifest 引擎。
+ *
+ * 载荷是纯 JS (要随注入跑在希沃管家的 Electron 里), 控制器是 TS,
+ * 跨包 require 源码会破坏 rootDir 约束 —— 构建期由 tools/copy-assets.js
+ * 把 manifest 复制到 controller/dist/manifest/, 此处直接取用。
+ *
+ * 必须用运行时 require 而不是顶层 import: esbuild 打包时会静态解析
+ * require 并把纯 JS 源码内联进 bundle, 那样 manifest 就无法再从磁盘
+ * 读取 (而 manifest 需要保持"纯数据源 + 可单独校验"的性质)。
+ * 用 eval("require") 绕开 esbuild 的静态分析。
+ */
+const manifestEngine = ((): {
   buildManifest(config: AuraConfig): {
     categories: ManifestCategory[];
     features: ManifestFeature[];
@@ -70,7 +81,27 @@ const manifestEngine = require("../manifest/index.js") as {
   setByPath(config: AuraConfig, path: string, value: unknown): boolean;
   getByPath(config: AuraConfig, path: string): unknown;
   FEATURE_INDEX: Map<string, ManifestFeature>;
-};
+} => {
+  // 开发态: controller/dist/main → controller/dist/manifest
+  // 打包态: app.asar 内同构; 兜底 resources/manifest
+  const candidates = [
+    path.join(__dirname, "..", "manifest", "index.js"),
+    path.join(__dirname, "..", "..", "manifest", "index.js"),
+    path.join(process.resourcesPath ?? "", "manifest", "index.js"),
+  ];
+  // eslint-disable-next-line no-eval
+  const dynamicRequire = eval("require") as NodeRequire;
+  let lastError: unknown = null;
+  for (const candidate of candidates) {
+    try {
+      return dynamicRequire(candidate);
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  console.error("[AuraSuite] 载入功能清单失败:", lastError);
+  throw new Error("功能清单模块不可用");
+})();
 
 // ---------------------------------------------------------------------------
 // 配置目录

@@ -38,24 +38,33 @@ let channel: ControllerChannel | null = null;
 /**
  * 载入载荷的默认配置 (payload/src/aura/init/shared/default.json)。
  *
- * 构建期由 tools/copy-assets.js 把 payload 的 manifest 复制到
- * controller/dist/manifest/, 默认配置同理由 copy-assets 一并搬运。
+ * 构建期由 tools/copy-assets.js 把 payload 的 manifest 与默认配置复制到
+ * controller/dist/ 下。打包后 main 与 preload 都在 app.asar 内, 相对路径
+ * 统一以 controller/dist 为基准, 故用 process.resourcesPath 兜底 (打包后
+ * payload-default.json 位于 resources/ 下, 由 electron-builder 的
+ * extraResources 携带)。
  */
 function loadDefaultConfig(): AuraConfig {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const raw = require("../payload-default.json");
-    return raw as AuraConfig;
-  } catch (err) {
-    console.error("[AuraSuite] 载入默认配置失败:", err);
-    return {
-      rewrite: {},
-      networkRewrite: {},
-      ssa: { ux: {} },
-      auraSettings: {},
-      devTools: false,
-    } as AuraConfig;
+  const candidates = [
+    path.join(__dirname, "..", "payload-default.json"),
+    path.join(process.resourcesPath ?? "", "payload-default.json"),
+  ];
+  for (const file of candidates) {
+    try {
+      if (!fs.existsSync(file)) continue;
+      return JSON.parse(fs.readFileSync(file, "utf8")) as AuraConfig;
+    } catch {
+      // 继续尝试下一个候选
+    }
   }
+  console.error("[AuraSuite] 载入默认配置失败, 使用空配置");
+  return {
+    rewrite: {},
+    networkRewrite: {},
+    ssa: { ux: {} },
+    auraSettings: {},
+    devTools: false,
+  } as AuraConfig;
 }
 
 /** 目标状态探测: 载荷在线时向它索取真实状态 */
@@ -102,6 +111,11 @@ function registerIpc(): void {
 }
 
 function createMainWindow(): BrowserWindow {
+  // 打包后 main/preload/renderer 同在 app.asar 内, 相对路径一致:
+  //   main/index.cjs → ../preload/index.cjs, ../renderer/index.html
+  const preloadPath = path.join(__dirname, "..", "preload", "index.cjs");
+  const rendererPath = path.join(__dirname, "..", "renderer", "index.html");
+
   const win = new BrowserWindow({
     width: 1180,
     height: 760,
@@ -112,7 +126,7 @@ function createMainWindow(): BrowserWindow {
     autoHideMenuBar: true,
     title: `AuraSuite ${AURASUITE_VERSION}`,
     webPreferences: {
-      preload: path.join(__dirname, "../preload/index.js"),
+      preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
@@ -127,7 +141,7 @@ function createMainWindow(): BrowserWindow {
     return { action: "deny" };
   });
 
-  void win.loadFile(path.join(__dirname, "../renderer/index.html"));
+  void win.loadFile(rendererPath);
 
   return win;
 }
