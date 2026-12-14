@@ -5,16 +5,16 @@ import {
   AURASUITE_VERSION,
   CONTROLLER_TO_PAYLOAD,
   PAYLOAD_TO_CONTROLLER,
-  type FeatureManifest,
   type TargetStatus,
   type AuraConfig,
 } from "@aurasuite/shared";
 import {
-  InProcessTransport,
   createBridgeHandlers,
   resolveAuraDir,
-  type PayloadTransport,
+  PAYLOAD_EVENTS,
+  PAYLOAD_METHODS,
 } from "./bridge";
+import { ControllerChannel } from "./channel";
 
 /**
  * AuraSuite 独立控制器主进程。
@@ -22,7 +22,9 @@ import {
  * 职责边界 (与注入载荷严格分离):
  *   - 控制器: 自己的 UI、配置读写入口、安装更新、目标进程守护
  *   - 载荷: 注入进希沃管家进程, 执行真正需要进程内上下文的钩子
- * 两者通过 CONTROLLER_TO_PAYLOAD 通道通信, P2 起实现实际桥接。
+ *
+ * 两者通过本地 socket 反向连接通信: 控制器监听 127.0.0.1 端口,
+ * 载荷启动时主动连入并注册。
  */
 
 const isDev = !app.isPackaged;
@@ -30,25 +32,8 @@ const isDev = !app.isPackaged;
 /** @type {BrowserWindow | null} */
 let mainWindow: BrowserWindow | null = null;
 
-/** 载荷通道 (P2 起替换为本地 socket) */
-const transport: PayloadTransport = new InProcessTransport();
-
-/** 目标状态探测 (P3 由安装引擎填充真实实现) */
-function probeTargetStatus(): TargetStatus {
-  return {
-    running: false,
-    injected: false,
-    aikari: {
-      installed: false,
-      detached: false,
-      connected: false,
-      launched: false,
-      status: "notInstalled",
-      version: "unknown",
-      authToken: "",
-    },
-  };
-}
+/** 通道服务端 */
+let channel: ControllerChannel | null = null;
 
 /**
  * 载入载荷的默认配置 (payload/src/aura/init/shared/default.json)。
@@ -63,21 +48,54 @@ function loadDefaultConfig(): AuraConfig {
     return raw as AuraConfig;
   } catch (err) {
     console.error("[AuraSuite] 载入默认配置失败:", err);
-    return { rewrite: {}, networkRewrite: {}, ssa: { ux: {} }, auraSettings: {} } as AuraConfig;
+    return {
+      rewrite: {},
+      networkRewrite: {},
+      ssa: { ux: {} },
+      auraSettings: {},
+      devTools: false,
+    } as AuraConfig;
+  }
+}
+
+/** 目标状态探测: 载荷在线时向它索取真实状态 */
+async function probeTargetStatus(): Promise<TargetStatus> {
+  const base: TargetStatus = {
+    running: false,
+    injected: channel?.hasPayload ?? false,
+    aikari: {
+      installed: false,
+      detached: false,
+      connected: false,
+      launched: false,
+      status: "notInstalled",
+      version: "unknown",
+      authToken: "",
+    },
+  };
+
+  if (!channel?.hasPayload) return base;
+
+  try {
+    const remote = (await channel.request(PAYLOAD_METHODS.GET_STATUS)) as
+      | Partial<TargetStatus>
+      | undefined;
+    return { ...base, ...(remote ?? {}), injected: true };
+  } catch {
+    return base;
   }
 }
 
 function registerIpc(): void {
   const handlers = createBridgeHandlers({
-    transport,
+    channel,
     auraDir: resolveAuraDir(),
     version: AURASUITE_VERSION,
     defaultConfig: loadDefaultConfig(),
-    getTargetStatus: probeTargetStatus,
   });
 
-  for (const [channel, handler] of Object.entries(handlers)) {
-    ipcMain.handle(channel, async (_event, payload: unknown) =>
+  for (const [channelName, handler] of Object.entries(handlers)) {
+    ipcMain.handle(channelName, async (_event, payload: unknown) =>
       (handler as (arg?: unknown) => unknown)(payload)
     );
   }
@@ -114,40 +132,86 @@ function createMainWindow(): BrowserWindow {
   return win;
 }
 
-function bootstrap(): void {
-  registerIpc();
-  mainWindow = createMainWindow();
-
-  // 冒烟模式: 渲染完成后截图并退出, 供 CI / 本地验证使用。
-  if (process.env.AURASUITE_SMOKE_SHOT) {
-    const target = process.env.AURASUITE_SMOKE_SHOT;
-    mainWindow.webContents.once("did-finish-load", () => {
-      setTimeout(() => {
-        void mainWindow?.webContents
-          .capturePage()
-          .then((image) => {
-            fs.writeFileSync(target, image.toPNG());
-            console.log(`[smoke] screenshot saved: ${target}`);
-            app.quit();
-          })
-          .catch((err: unknown) => {
-            console.error("[smoke] screenshot failed:", err);
-            app.quit();
-          });
-      }, 800);
-    });
-  }
-
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      mainWindow = createMainWindow();
-    }
+/** 启动通道服务端 */
+async function startChannel(): Promise<void> {
+  const c = new ControllerChannel({
+    port: Number(process.env.AURASUITE_PORT ?? 22987),
+    onPayloadConnected: (info) => {
+      console.log(
+        `[AuraSuite / Channel] 载荷已连入 (pid=${info.pid}, v${info.version})`
+      );
+      mainWindow?.webContents.send(PAYLOAD_TO_CONTROLLER.STATUS_CHANGED, {
+        connected: true,
+        pid: info.pid,
+        version: info.version,
+      });
+    },
+    onPayloadDisconnected: (info) => {
+      console.log(`[AuraSuite / Channel] 载荷已断开 (pid=${info.pid})`);
+      mainWindow?.webContents.send(PAYLOAD_TO_CONTROLLER.STATUS_CHANGED, {
+        connected: false,
+        pid: info.pid,
+      });
+    },
   });
+
+  // 载荷事件转发到渲染层
+  c.subscribe(PAYLOAD_EVENTS.CONFIG_CHANGED, (payload) => {
+    mainWindow?.webContents.send(PAYLOAD_TO_CONTROLLER.CONFIG_CHANGED, payload);
+  });
+  c.subscribe(PAYLOAD_EVENTS.AUDIT_APPENDED, (payload) => {
+    mainWindow?.webContents.send(PAYLOAD_TO_CONTROLLER.AUDIT_APPENDED, payload);
+  });
+  c.subscribe(PAYLOAD_EVENTS.STATUS_CHANGED, (payload) => {
+    mainWindow?.webContents.send(PAYLOAD_TO_CONTROLLER.STATUS_CHANGED, payload);
+  });
+
+  await c.listen();
+  channel = c;
+  console.log(`[AuraSuite / Channel] 监听 ${c.host}:${c.port}`);
+}
+
+function bootstrap(): void {
+  void startChannel()
+    .catch((err: unknown) => {
+      console.error("[AuraSuite / Channel] 启动失败:", err);
+    })
+    .finally(() => {
+      registerIpc();
+      mainWindow = createMainWindow();
+
+      // 冒烟模式: 渲染完成后截图并退出, 供 CI / 本地验证使用。
+      if (process.env.AURASUITE_SMOKE_SHOT) {
+        const target = process.env.AURASUITE_SMOKE_SHOT;
+        mainWindow.webContents.once("did-finish-load", () => {
+          setTimeout(() => {
+            void mainWindow?.webContents
+              .capturePage()
+              .then((image) => {
+                fs.writeFileSync(target, image.toPNG());
+                console.log(`[smoke] screenshot saved: ${target}`);
+                app.quit();
+              })
+              .catch((err: unknown) => {
+                console.error("[smoke] screenshot failed:", err);
+                app.quit();
+              });
+          }, 800);
+        });
+      }
+
+      app.on("activate", () => {
+        if (BrowserWindow.getAllWindows().length === 0) {
+          mainWindow = createMainWindow();
+        }
+      });
+    });
 }
 
 app.whenReady().then(bootstrap);
 
 app.on("window-all-closed", () => {
+  void channel?.close();
   if (process.platform !== "darwin") app.quit();
 });
 

@@ -63,8 +63,23 @@ const stringUtils = require("../aura/utils/string");
 const { initLogger } = require("../aura/init/main/logger");
 const { performance } = require("perf_hooks");
 
-const getUserDocumentsDirPath = () => {
-  const registryManager = new RegistryManager();
+/**
+ * 安全日志: 部分宿主环境 (测试 vm 沙箱) 的 console 桩只实现了部分方法,
+ * 直接调用缺失的方法会抛二次异常, 把真正的错误掩盖掉。
+ *
+ * @param {"log" | "warn" | "error" | "debug" | "info"} level
+ * @param {...any} args
+ */
+const safeLog = (level, ...args) => {
+  try {
+    const fn = console && typeof console[level] === "function" ? console[level] : null;
+    if (fn) fn(...args);
+  } catch {
+    // 日志失败不应影响主流程
+  }
+};
+
+const getUserDocumentsDirPath = () => {  const registryManager = new RegistryManager();
   const pathInfo = registryManager.readRegKeySync(
     '"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders"',
     "Personal",
@@ -198,6 +213,87 @@ const launcher = ({ central, windowName, config }) => {
     installHook("UnlockAudit", "../aura/mainProcess/hooks/unlockAudit");
 
     global.__HUGO_AURA__.auraHooksInstalled = true;
+  }
+
+  // >>> Init Controller Channel <<< //
+  // 载荷反向连接独立控制器 (127.0.0.1), 让控制器能实时下发配置、
+  // 读取状态。控制器未运行时静默失败并按退避重试, 不影响管家功能。
+  //
+  // 整个过程包在 try 里: 通道是附加能力, 任何失败都不能阻断管家启动。
+  // 日志统一走 safeLog, 因为部分宿主环境 (测试 vm 沙箱) 的 console 桩
+  // 未必提供全部方法, 直接 console.error 会抛二次异常。
+  if (!global.__HUGO_AURA__.channelStarted) {
+    global.__HUGO_AURA__.channelStarted = true;
+    try {
+      const channelModule = require("../aura/channel/handler");
+      const manifestEngine = require("../aura/manifest");
+
+      channelModule.startChannel({
+        onEvent: (event, payload) => {
+          safeLog("log", `[HugoAura / Channel] 控制器事件: ${event}`, payload);
+        },
+        methods: {
+          [channelModule.METHODS.GET_CONFIG]: () => {
+            const mgr = global.__HUGO_AURA_CONFIG_MGR__;
+            return mgr ? mgr.loadConfig() : global.__HUGO_AURA_CONFIG__;
+          },
+          [channelModule.METHODS.SET_FEATURE]: (arg) => {
+            if (!arg || typeof arg.id !== "string") {
+              throw new Error("非法的功能参数");
+            }
+            const feature = manifestEngine.FEATURE_INDEX.get(arg.id);
+            if (!feature) throw new Error(`未知功能: ${arg.id}`);
+            if ((feature.source ?? "local") !== "local") {
+              throw new Error("该功能由 Aikari 远程管理, 不能直接设置");
+            }
+
+            const mgr = global.__HUGO_AURA_CONFIG_MGR__;
+            const config = mgr ? mgr.loadConfig() : global.__HUGO_AURA_CONFIG__;
+            manifestEngine.setByPath(config, feature.path, arg.value);
+
+            if (mgr) {
+              mgr.writeConfig(config);
+            } else {
+              global.__HUGO_AURA_CONFIG__ = config;
+            }
+            safeLog("log", `[HugoAura / Channel] 控制器设置功能 ${arg.id} = ${arg.value}`);
+            return true;
+          },
+          [channelModule.METHODS.GET_STATUS]: () => {
+            const aikariStats = global.__HUGO_AURA__.aikariStats ?? {};
+            return {
+              running: true,
+              injected: true,
+              aikari: {
+                installed: aikariStats.installed ?? false,
+                detached: aikariStats.detached ?? false,
+                connected: aikariStats.connected ?? false,
+                launched: aikariStats.launched ?? false,
+                status: aikariStats.status ?? "dead",
+                version: aikariStats.version ?? "unknown",
+                authToken: aikariStats.authToken ?? "",
+              },
+            };
+          },
+          [channelModule.METHODS.RELOAD_RENDERER]: () => {
+            const electron = central(1);
+            let count = 0;
+            for (const win of electron.BrowserWindow.getAllWindows()) {
+              try {
+                win.webContents.reload();
+                count += 1;
+              } catch (err) {
+                safeLog("warn", "[HugoAura / Channel] 重载窗口失败:", err);
+              }
+            }
+            safeLog("log", `[HugoAura / Channel] 已重载 ${count} 个渲染进程`);
+            return count;
+          },
+        },
+      });
+    } catch (err) {
+      safeLog("error", "[HugoAura / Channel] 通道启动失败:", err);
+    }
   }
 
   // >>> Init Main Process Hooks <<< //

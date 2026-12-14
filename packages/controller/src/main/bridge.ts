@@ -7,36 +7,19 @@ import {
   type TargetStatus,
   type AuraConfig,
 } from "@aurasuite/shared";
+import type { ControllerChannel } from "./channel";
 
 /**
- * 载荷侧的功能清单引擎。
+ * 控制器侧的载荷桥接。
  *
- * 载荷是纯 JS (要随注入跑在希沃管家的 Electron 里), 控制器是 TS,
- * 跨包 require 源码会破坏 rootDir 约束 —— 构建期由 tools/copy-assets.js
- * 把 manifest 复制到 controller/dist/manifest/, 此处直接取用。
+ * 双源设计:
+ *   - 本地配置 (config.json): 控制器可直接读写, 开关即时生效于磁盘
+ *   - 远程能力 (审计日志、状态): 需载荷连入后通过通道请求
+ *
+ * 载荷未连入时, 依赖载荷的部分降级返回空值而不是报错, 保证控制台可用。
  */
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const manifestEngine = require("../manifest/index.js") as {
-  buildManifest(config: AuraConfig): {
-    categories: ManifestCategory[];
-    features: ManifestFeature[];
-  };
-  validateAgainstDefaults(config: AuraConfig): {
-    ok: boolean;
-    problems: string[];
-  };
-  applyDefaults(config: AuraConfig): AuraConfig;
-  setByPath(config: AuraConfig, path: string, value: unknown): boolean;
-  FEATURE_INDEX: Map<string, ManifestFeature>;
-};
 
-interface ManifestCategory {
-  id: string;
-  name: string;
-  order: number;
-  features: ManifestFeature[];
-}
-
+/** 载荷侧 manifest 引擎 (构建期由 tools/copy-assets.js 复制到 dist) */
 interface ManifestFeature {
   id: string;
   category: string;
@@ -66,51 +49,28 @@ interface ManifestFeature {
   };
 }
 
-/**
- * 控制器侧的载荷桥接。
- *
- * P2 阶段起, 控制器进程与注入进希沃管家的载荷进程之间需要通信通道。
- * 设计上刻意把这里做成 "一个可替换的 Transport":
- *   - 开发态: 载荷与控制器同进程 (单元测试直接调用)
- *   - 生产态: 走本地 socket / 命名管道
- * 这样上层 IPC handler 无需关心底层通道形态。
- */
-
-/** 载荷通道抽象 */
-export interface PayloadTransport {
-  request<T>(channel: string, payload?: unknown): Promise<T>;
-  notify(channel: string, payload?: unknown): void;
-  on(channel: string, handler: (payload: unknown) => void): () => void;
+interface ManifestCategory {
+  id: string;
+  name: string;
+  order: number;
+  features: ManifestFeature[];
 }
 
-/**
- * 直连传输: 载荷与控制器同进程时使用。
- * P2 的真实实现会被 SocketTransport 取代。
- */
-export class InProcessTransport implements PayloadTransport {
-  private readonly handlers = new Map<string, Array<(p: unknown) => void>>();
-
-  async request<T>(channel: string, payload?: unknown): Promise<T> {
-    throw new Error(
-      `未接线的传输通道无法处理请求: ${channel} (P2 将接入本地 socket)`
-    );
-  }
-
-  notify(channel: string, payload?: unknown): void {
-    const list = this.handlers.get(channel) ?? [];
-    for (const handler of list) handler(payload);
-  }
-
-  on(channel: string, handler: (payload: unknown) => void): () => void {
-    const list = this.handlers.get(channel) ?? [];
-    list.push(handler);
-    this.handlers.set(channel, list);
-    return () => {
-      const idx = list.indexOf(handler);
-      if (idx >= 0) list.splice(idx, 1);
-    };
-  }
-}
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const manifestEngine = require("../manifest/index.js") as {
+  buildManifest(config: AuraConfig): {
+    categories: ManifestCategory[];
+    features: ManifestFeature[];
+  };
+  validateAgainstDefaults(config: AuraConfig): {
+    ok: boolean;
+    problems: string[];
+  };
+  applyDefaults(config: AuraConfig): AuraConfig;
+  setByPath(config: AuraConfig, path: string, value: unknown): boolean;
+  getByPath(config: AuraConfig, path: string): unknown;
+  FEATURE_INDEX: Map<string, ManifestFeature>;
+};
 
 // ---------------------------------------------------------------------------
 // 配置目录
@@ -132,7 +92,7 @@ export function readConfigFile(auraDir: string): AuraConfig | null {
   }
 }
 
-/** 写回配置文件 */
+/** 写回配置文件 (先写临时文件再 rename, 避免半截文件) */
 export function writeConfigFile(auraDir: string, config: AuraConfig): boolean {
   try {
     fs.mkdirSync(auraDir, { recursive: true });
@@ -146,14 +106,10 @@ export function writeConfigFile(auraDir: string, config: AuraConfig): boolean {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 审计日志读取
-// ---------------------------------------------------------------------------
-
 /** 审计日志文件名白名单 (防目录穿越) */
 const AUDIT_FILES = ["cloudCommandAudit.log", "screenPeekAudit.log"];
 
-/** 读取审计日志, 返回解析后的记录数组 */
+/** 读取审计日志 (本地直读, 不需载荷在线) */
 export function readAuditLog(
   auraDir: string,
   fileName: string = "cloudCommandAudit.log"
@@ -195,31 +151,53 @@ export function clearAuditLog(
 }
 
 // ---------------------------------------------------------------------------
-// IPC 处理
+// 载荷通道方法 (载荷侧实现, 控制器侧调用)
+// ---------------------------------------------------------------------------
+
+/** 载荷向控制器上报的事件 */
+export const PAYLOAD_EVENTS = {
+  CONFIG_CHANGED: "configChanged",
+  AUDIT_APPENDED: "auditAppended",
+  STATUS_CHANGED: "statusChanged",
+} as const;
+
+/** 控制器向载荷请求的方法 */
+export const PAYLOAD_METHODS = {
+  GET_CONFIG: "payload.getConfig",
+  SET_FEATURE: "payload.setFeature",
+  GET_STATUS: "payload.getStatus",
+  RELOAD_RENDERER: "payload.reloadRenderer",
+} as const;
+
+// ---------------------------------------------------------------------------
+// 桥接
 // ---------------------------------------------------------------------------
 
 export interface BridgeDeps {
-  transport: PayloadTransport;
+  /** 通道 (未启动时为 null) */
+  channel: ControllerChannel | null;
   auraDir: string;
-  /** 版本号 */
   version: string;
-  /** 默认配置 (payload 的 default.json) */
   defaultConfig: AuraConfig;
-  /** 目标状态探测 (P3 由安装引擎提供) */
-  getTargetStatus: () => TargetStatus;
 }
 
 export function createBridgeHandlers(deps: BridgeDeps) {
+  /** 当前生效的配置: 优先读磁盘, 读不到用默认配置 */
+  const currentConfig = (): AuraConfig =>
+    readConfigFile(deps.auraDir) ?? deps.defaultConfig;
+
+  /** 载荷是否在线 */
+  const payloadOnline = (): boolean => deps.channel?.hasPayload ?? false;
+
   return {
     [CONTROLLER_TO_PAYLOAD.GET_MANIFEST]: async (): Promise<FeatureManifest> => {
-      const config = readConfigFile(deps.auraDir) ?? deps.defaultConfig;
-      const built = manifestEngine.buildManifest(config);
+      const built = manifestEngine.buildManifest(currentConfig());
       return {
         version: deps.version,
         categories: built.categories,
         features: built.features,
-        /** manifest 与默认配置的一致性诊断 (供控制器"关于"页展示) */
         validation: manifestEngine.validateAgainstDefaults(deps.defaultConfig),
+        payloadOnline: payloadOnline(),
       } as unknown as FeatureManifest;
     },
 
@@ -248,13 +226,39 @@ export function createBridgeHandlers(deps: BridgeDeps) {
         return false;
       }
 
-      const config = readConfigFile(deps.auraDir) ?? deps.defaultConfig;
+      // 写本地配置 (立即生效于磁盘)
+      const config = currentConfig();
       manifestEngine.setByPath(config, feature.path, arg.value);
-      return writeConfigFile(deps.auraDir, config);
+      const written = writeConfigFile(deps.auraDir, config);
+
+      // 通知载荷热更新 (在线时); 不在线时留待下次启动读取磁盘配置
+      if (written && deps.channel?.hasPayload) {
+        try {
+          await deps.channel.request(PAYLOAD_METHODS.SET_FEATURE, {
+            id: arg.id,
+            value: arg.value,
+          });
+        } catch (err) {
+          console.warn(
+            `[AuraSuite] 已写入配置但通知载荷失败 (${arg.id}):`,
+            (err as Error).message
+          );
+        }
+      }
+
+      return written;
     },
 
-    [CONTROLLER_TO_PAYLOAD.RESTART_TARGET]: async (): Promise<{ ok: boolean }> =>
-      ({ ok: true }),
+    [CONTROLLER_TO_PAYLOAD.RESTART_TARGET]: async (): Promise<{ ok: boolean }> => {
+      if (!deps.channel?.hasPayload) return { ok: false };
+      try {
+        await deps.channel.request(PAYLOAD_METHODS.RELOAD_RENDERER, {});
+        return { ok: true };
+      } catch (err) {
+        console.warn("[AuraSuite] 重启渲染进程失败:", (err as Error).message);
+        return { ok: false };
+      }
+    },
 
     [CONTROLLER_TO_PAYLOAD.GET_AUDIT_LOG]: async (
       file?: string
@@ -275,6 +279,7 @@ export function createBridgeHandlers(deps: BridgeDeps) {
         `audit-export-${Date.now()}.jsonl`
       );
       try {
+        fs.mkdirSync(deps.auraDir, { recursive: true });
         fs.writeFileSync(
           outPath,
           records.map((r) => JSON.stringify(r)).join("\n"),
@@ -286,7 +291,31 @@ export function createBridgeHandlers(deps: BridgeDeps) {
       }
     },
 
-    [CONTROLLER_TO_PAYLOAD.GET_TARGET_STATUS]: async (): Promise<TargetStatus> =>
-      deps.getTargetStatus(),
+    [CONTROLLER_TO_PAYLOAD.GET_TARGET_STATUS]: async (): Promise<TargetStatus> => {
+      const base: TargetStatus = {
+        running: false,
+        injected: payloadOnline(),
+        aikari: {
+          installed: false,
+          detached: false,
+          connected: false,
+          launched: false,
+          status: "notInstalled",
+          version: "unknown",
+          authToken: "",
+        },
+      };
+
+      if (!deps.channel?.hasPayload) return base;
+
+      try {
+        const remote = (await deps.channel.request(
+          PAYLOAD_METHODS.GET_STATUS
+        )) as Partial<TargetStatus>;
+        return { ...base, ...remote, injected: true };
+      } catch {
+        return base;
+      }
+    },
   };
 }
