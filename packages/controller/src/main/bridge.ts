@@ -280,6 +280,56 @@ export function createBridgeHandlers(deps: BridgeDeps) {
       return written;
     },
 
+    /**
+     * 按功能 id 写入任意类型的值 (radio / input / number)。
+     * 开关走 SET_FEATURE, 这里处理非布尔值。
+     */
+    [CONTROLLER_TO_PAYLOAD.SET_FEATURE_VALUE]: async (arg: {
+      id: string;
+      value: unknown;
+    }): Promise<boolean> => {
+      if (!arg || typeof arg.id !== "string") return false;
+      const feature = manifestEngine.FEATURE_INDEX.get(arg.id);
+      if (!feature) return false;
+
+      if ((feature.source ?? "local") !== "local") {
+        console.warn(
+          `[AuraSuite] 功能 ${arg.id} 的配置由 Aikari 远程管理, 本地写入已跳过`
+        );
+        return false;
+      }
+
+      // 值域校验: radio 必须在 templates 内
+      if (feature.type === "radio" && Array.isArray(feature.templates)) {
+        if (!feature.templates.includes(String(arg.value))) {
+          console.warn(
+            `[AuraSuite] 功能 ${arg.id} 的取值非法: ${String(arg.value)}`
+          );
+          return false;
+        }
+      }
+
+      const config = currentConfig();
+      manifestEngine.setByPath(config, feature.path, arg.value);
+      const written = writeConfigFile(deps.auraDir, config);
+
+      if (written && deps.channel?.hasPayload) {
+        try {
+          await deps.channel.request(PAYLOAD_METHODS.SET_FEATURE, {
+            id: arg.id,
+            value: arg.value,
+          });
+        } catch (err) {
+          console.warn(
+            `[AuraSuite] 已写入配置但通知载荷失败 (${arg.id}):`,
+            (err as Error).message
+          );
+        }
+      }
+
+      return written;
+    },
+
     [CONTROLLER_TO_PAYLOAD.RESTART_TARGET]: async (): Promise<{ ok: boolean }> => {
       if (!deps.channel?.hasPayload) return { ok: false };
       try {

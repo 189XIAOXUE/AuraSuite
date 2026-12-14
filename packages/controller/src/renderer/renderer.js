@@ -105,12 +105,14 @@ function renderFeatureRow(feature) {
   }
   row.appendChild(info);
 
+  const disabled = !feature.state.enabled;
+
   if (feature.type === "switch") {
     const wrap = el("label", "switch");
     const input = document.createElement("input");
     input.type = "checkbox";
     input.checked = Boolean(feature.state.value);
-    input.disabled = !feature.state.enabled;
+    input.disabled = disabled;
     input.addEventListener("change", async () => {
       const ok = await api.setFeature(feature.id, input.checked);
       if (!ok) {
@@ -123,6 +125,67 @@ function renderFeatureRow(feature) {
     });
     wrap.appendChild(input);
     wrap.appendChild(el("span"));
+    row.appendChild(wrap);
+  } else if (feature.type === "radio") {
+    // 单选组 —— 渲染 manifest 声明的 templates / templateLabels,
+    // 而不是把原始值 (customPassword) 直接甩给用户看。
+    const group = el("div", "radio-group");
+    const templates = feature.templates || [];
+    const labels = feature.templateLabels || templates;
+    const current = String(feature.state.value);
+
+    templates.forEach((option, idx) => {
+      const label = el("label", "radio-item");
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = `radio-${feature.id}`;
+      input.value = option;
+      input.checked = current === option;
+      input.disabled = disabled;
+      input.addEventListener("change", async () => {
+        if (!input.checked) return;
+        const ok = await api.setFeatureValue(feature.id, option);
+        if (!ok) {
+          input.checked = false;
+          setText("status-text", "保存失败: " + feature.name);
+          return;
+        }
+        setText("status-text", "已保存: " + feature.name);
+        await reloadManifest();
+      });
+      label.appendChild(input);
+      label.appendChild(el("span", "", labels[idx] ?? option));
+      group.appendChild(label);
+    });
+
+    row.appendChild(group);
+  } else if (feature.type === "input") {
+    // 文本输入 —— 可编辑, 失焦或回车时保存
+    const wrap = el("div", "input-wrap");
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "text-input";
+    input.value = String(feature.state.value ?? "");
+    input.disabled = disabled;
+    input.placeholder = feature.placeholder || "";
+
+    const save = async () => {
+      const ok = await api.setFeatureValue(feature.id, input.value);
+      if (!ok) {
+        setText("status-text", "保存失败: " + feature.name);
+        return;
+      }
+      setText("status-text", "已保存: " + feature.name);
+    };
+    input.addEventListener("change", save);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        input.blur();
+      }
+    });
+
+    wrap.appendChild(input);
     row.appendChild(wrap);
   } else {
     row.appendChild(el("div", "feature-value", String(feature.state.value)));

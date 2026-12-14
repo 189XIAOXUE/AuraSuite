@@ -227,6 +227,42 @@ const launcher = ({ central, windowName, config }) => {
     try {
       const channelModule = require("../aura/channel/handler");
       const manifestEngine = require("../aura/manifest");
+      const { AikariForwarder } = require("../aura/aikari/forwarder");
+      const { METHODS: AIKARI_METHODS } = require("../aura/aikari/methods");
+
+      // Aikari 转发器 —— 控制器通过本地通道间接访问 Aikari
+      const aikariForwarder = new AikariForwarder();
+      global.__HUGO_AURA__.aikariForwarder = aikariForwarder;
+
+      // 从注册表刷新 Aikari 连接参数 (端口 / 令牌 / 协议)
+      try {
+        const RegistryManagerClass = require("../aura/init/shared/registryManager");
+        const registryManager = new RegistryManagerClass();
+        aikariForwarder.refreshConnectionParams(registryManager);
+      } catch (err) {
+        safeLog("warn", "[HugoAura / Aikari] 读取注册表参数失败:", err);
+      }
+
+      // Aikari 响应归位 —— 渲染层收到 Aikari 的回复后经
+      // "$aura.aikari.ws.broadcastMessageRecv" 送到主进程, 这里按 eventId
+      // 匹配到对应的待决请求。
+      try {
+        const { ipcMain } = central(1);
+        if (ipcMain && typeof ipcMain.on === "function") {
+          ipcMain.on(
+            "$aura.aikari.ws.broadcastMessageRecv",
+            (_event, payload) => {
+              try {
+                aikariForwarder.handleResponse(payload);
+              } catch (err) {
+                safeLog("warn", "[HugoAura / Aikari] 响应归位失败:", err);
+              }
+            }
+          );
+        }
+      } catch (err) {
+        safeLog("warn", "[HugoAura / Aikari] 挂接响应监听失败:", err);
+      }
 
       channelModule.startChannel({
         onEvent: (event, payload) => {
@@ -288,6 +324,91 @@ const launcher = ({ central, windowName, config }) => {
             }
             safeLog("log", `[HugoAura / Channel] 已重载 ${count} 个渲染进程`);
             return count;
+          },
+
+          // ---------------------------------------------------- Aikari 转发
+          [AIKARI_METHODS.FORWARD]: async (arg) => {
+            if (!arg || typeof arg.method !== "string") {
+              throw new Error("非法的 Aikari 请求");
+            }
+            return aikariForwarder.forward(
+              arg.method,
+              arg.data ?? {},
+              arg.module ?? "aikari",
+              10000,
+              (request) => {
+                // 经渲染层 WS 钩子发出 —— 控制器不直接连 Aikari
+                const electron = central(1);
+                const keepAlive = electron.BrowserWindow.getAllWindows().find(
+                  (w) => w.webContents.getURL().includes("auraWsKeepAlive")
+                );
+                if (!keepAlive) {
+                  throw new Error("Aikari 通道窗口未就绪");
+                }
+                keepAlive.webContents.send(
+                  "$aura.aikari.ws.post.onReqSendMsg",
+                  request
+                );
+              }
+            );
+          },
+
+          [AIKARI_METHODS.STATUS]: () => {
+            const stats = global.__HUGO_AURA__.aikariStats ?? {};
+            return {
+              installed: stats.installed ?? false,
+              detached: stats.detached ?? false,
+              connected: stats.connected ?? false,
+              launched: stats.launched ?? false,
+              status: stats.status ?? "dead",
+              version: stats.version ?? "unknown",
+              authToken: stats.authToken ?? "",
+              endpoint: aikariForwarder.endpoint,
+            };
+          },
+
+          [AIKARI_METHODS.LIFECYCLE]: async (arg) => {
+            const action = arg && arg.target;
+            if (!action) throw new Error("缺少生命周期操作");
+            safeLog("log", `[HugoAura / Aikari] 生命周期操作: ${action}`);
+            // 具体的服务启停由 Aikari 自身的 IPC 处理器完成
+            const electron = central(1);
+            const assistant = electron.BrowserWindow.getAllWindows().find(
+              (w) => w.webContents.getURL().includes("assistant")
+            );
+            if (!assistant) throw new Error("管家助手窗口未就绪");
+            assistant.webContents.send(
+              "$aura.aikari.aikariLifecycleControl",
+              { target: action }
+            );
+            return { success: true, result: true };
+          },
+
+          [AIKARI_METHODS.LIFECYCLE_QUERY]: async (arg) => {
+            const target = arg && arg.target;
+            if (!target) throw new Error("缺少查询目标");
+            const electron = central(1);
+            const assistant = electron.BrowserWindow.getAllWindows().find(
+              (w) => w.webContents.getURL().includes("assistant")
+            );
+            if (!assistant) throw new Error("管家助手窗口未就绪");
+            return new Promise((resolve, reject) => {
+              const timer = setTimeout(() => {
+                reject(new Error(`Aikari 生命周期查询超时: ${target}`));
+              }, 5000);
+              timer.unref?.();
+              assistant.webContents.once(
+                "$aura.aikari.aikariLifecycleQueryResult",
+                (_e, result) => {
+                  clearTimeout(timer);
+                  resolve(result);
+                }
+              );
+              assistant.webContents.send(
+                "$aura.aikari.aikariLifecycleQuery",
+                { target }
+              );
+            });
           },
         },
       });

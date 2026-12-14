@@ -147,6 +147,94 @@ body {
 
 .feature-info {
   min-width: 0;
+  flex: 1;
+}
+
+.feature-name {
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.feature-desc {
+  color: var(--fg-dim);
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  /* 长描述不换行到控件区域, 否则开关行会被撑成多行错位 */
+  overflow-wrap: anywhere;
+}
+
+/* 单选组 */
+.radio-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+  max-width: 340px;
+  justify-content: flex-end;
+}
+
+.radio-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.radio-item:hover {
+  border-color: var(--accent);
+}
+
+.radio-item input {
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.radio-item:has(input:checked) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.radio-item:has(input:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 文本输入 */
+.input-wrap {
+  flex-shrink: 0;
+  width: 260px;
+  max-width: 40%;
+}
+
+.text-input {
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+.text-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.text-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .feature-value {

@@ -30,6 +30,13 @@ const api = {
   setFeature: (id: string, value: boolean): Promise<boolean> =>
     ipcRenderer.invoke(CONTROLLER_TO_PAYLOAD.SET_FEATURE, { id, value }),
 
+  /** 按功能 id 写入任意类型的值 (radio / input / number) */
+  setFeatureValue: (id: string, value: unknown): Promise<boolean> =>
+    ipcRenderer.invoke(CONTROLLER_TO_PAYLOAD.SET_FEATURE_VALUE, {
+      id,
+      value,
+    }),
+
   /** 取当前配置 */
   getConfig: (): Promise<AuraConfig> =>
     ipcRenderer.invoke(CONTROLLER_TO_PAYLOAD.GET_CONFIG),

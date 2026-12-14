@@ -52,6 +52,7 @@ export const CONTROLLER_TO_PAYLOAD = {
   GET_CONFIG: "$as.controller.getConfig",
   SET_CONFIG: "$as.controller.setConfig",
   SET_FEATURE: "$as.controller.setFeature",
+  SET_FEATURE_VALUE: "$as.controller.setFeatureValue",
   RESTART_TARGET: "$as.controller.restartTarget",
   GET_AUDIT_LOG: "$as.controller.getAuditLog",
   CLEAR_AUDIT_LOG: "$as.controller.clearAuditLog",
