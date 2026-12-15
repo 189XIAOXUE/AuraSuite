@@ -303,6 +303,64 @@ export async function waitForExit(
 }
 
 /**
+ * 卸载希沃内核文件系统过滤驱动 (上游 install_manager 同款)。
+ *
+ * 真机踩坑: 希沃管家带内核级自我保护 (过滤驱动 SeewoKeLiteLady)。
+ * 该驱动挂载后, 即使是管理员进程, 对管家目录的写入/替换也会被内核
+ * 直接拒绝 (EPERM) —— 改 ACL / takeown 都无效。
+ *
+ * 上游做法: 安装动文件前 `fltmc unload SeewoKeLiteLady` 把它卸下来。
+ *
+ * @returns 成功卸载的驱动名列表
+ */
+export async function unloadSeewoFilterDrivers(): Promise<string[]> {
+  /** 真机观测到的希沃过滤驱动名 (与上游 config 一致) */
+  const FILTER_DRIVERS = ["SeewoKeLiteLady"];
+  const unloaded: string[] = [];
+
+  if (!isAdmin()) return unloaded;
+
+  for (const name of FILTER_DRIVERS) {
+    try {
+      await execAsync(`fltmc unload ${name}`, {
+        windowsHide: true,
+        timeout: 30000,
+      });
+      unloaded.push(name);
+    } catch {
+      // 驱动不存在 / 已卸载 / 名字不同 —— 不阻断, 让后续写探针兜底
+    }
+  }
+  return unloaded;
+}
+
+/**
+ * 后台连续清杀线程 (上游 killer 语义)。
+ *
+ * 管家是 Windows 服务, SCM 会在几秒内重新拉起被杀的进程, 重新锁住
+ * app.asar。备份/替换窗口内必须持续清杀, 文件才始终处于未占用状态。
+ */
+let reaperTimer: ReturnType<typeof setInterval> | null = null;
+
+export function startSeewoReaper(intervalMs = 1000): void {
+  if (reaperTimer) return;
+  reaperTimer = setInterval(() => {
+    void (async () => {
+      for (const p of await listSeewoProcesses()) {
+        await killProcess(p.pid);
+      }
+    })();
+  }, intervalMs);
+}
+
+export function stopSeewoReaper(): void {
+  if (reaperTimer) {
+    clearInterval(reaperTimer);
+    reaperTimer = null;
+  }
+}
+
+/**
  * 判断当前进程是否有管理员权限。
  *
  * 非管理员进程执行 `net session` 会失败。

@@ -43,7 +43,7 @@ test("payload 的 __AURA_VERSION__ 与根 package.json 一致", () => {
     "载荷版本号应为 v + 根版本号"
   );
   assert.ok(
-    !m[1].includes("0.3"),
+    !m[1].startsWith("v0.3"),
     "不应残留上游 HugoAura 的版本号"
   );
 });

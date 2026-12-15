@@ -1,6 +1,7 @@
 import { fs } from "./fsx";
 import * as os from "os";
 import * as path from "path";
+import { execSync } from "node:child_process";
 import { extractAsar, createAsar, readAsarHeader } from "./asar";
 import { patchMainJsSource } from "./patch";
 import {
@@ -18,6 +19,9 @@ import {
   findTargetExe,
   listSeewoProcesses,
   launchSeewo,
+  unloadSeewoFilterDrivers,
+  startSeewoReaper,
+  stopSeewoReaper,
 } from "./process";
 import type { TargetLayout } from "./detect";
 
@@ -93,6 +97,9 @@ export interface InstallResult {
 }
 
 /** 载荷目录结构: payloadDir/core/{hook,preload,zeron}.js + payloadDir/aura/** */
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
 function resolvePayloadSources(payloadDir: string): {
   coreDir: string;
   auraDir: string;
@@ -178,22 +185,91 @@ function removeDir(dir: string): void {
  * 错误出现在备份步骤, 用户看不出是权限问题。
  *
  * 安装前先写探针文件, 权限不足当场报错并给出明确指引。
+ *
+ * 二次踩坑 (真机第二轮): 用户已是管理员, 探针仍 EPERM —— 目录 ACL
+ * 被锁 (希沃管家防卸载/自我保护或杀软, ACL 只留给 SYSTEM/服务账户)。
+ * 此时先自愈: takeown 接管所有权 + icacls 给管理员组完全控制,
+ * 重试探针; 仍失败则把 ACL 明细写进报错, 一次定位。
  */
 function assertDirWritable(dir: string, hint: string): void {
   const probe = path.join(dir, `.aura-write-probe-${Date.now()}`);
+
+  const tryWrite = (): boolean => {
+    try {
+      fs.writeFileSync(probe, "probe", "utf8");
+      try {
+        fs.rmSync(probe, { force: true });
+      } catch {
+        /* 探针删不掉不影响后续 */
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  if (tryWrite()) return;
+
+  // 管理员下仍写不进 —— 尝试修复目录 ACL 后重试
+  if (isAdmin() && tryGrantDir(dir) && tryWrite()) {
+    console.warn("[AuraSuite] 目标目录 ACL 已修复 (takeown + icacls)");
+    return;
+  }
+
+  const detail = dirAclSummary(dir);
+  throw new InstallError(
+    `目标目录无写入权限 —— ${hint}` +
+      (detail ? `。目录 ACL 明细: ${detail}` : ""),
+    6
+  );
+}
+
+/**
+ * 修复目录 ACL: 接管所有权 + 给管理员组/SYSTEM 完全控制。
+ *
+ * 用 *S-1-5-32-544 (Administrators) 的 SID 形式, 不受系统语言影响。
+ * 只改目录本身, 不加 /T 递归 (避免动到管家上万个文件的属主)。
+ *
+ * @returns icacls 执行是否成功
+ */
+function tryGrantDir(dir: string): boolean {
   try {
-    fs.writeFileSync(probe, "probe", "utf8");
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code ?? "EPERM";
-    throw new InstallError(
-      `目标目录无写入权限 (${code}) —— ${hint}`,
-      6
-    );
+    // /d y: 对"是否接管子目录/文件"的提示自动答是
+    execSync(`takeown /f "${dir}" /d y`, {
+      windowsHide: true,
+      stdio: "ignore",
+      timeout: 30000,
+    });
+  } catch {
+    // takeown 失败不阻断 —— 目录可能本就属于管理员
   }
   try {
-    fs.rmSync(probe, { force: true });
+    execSync(
+      `icacls "${dir}" /grant *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F`,
+      { windowsHide: true, stdio: "ignore", timeout: 30000 }
+    );
+    return true;
   } catch {
-    // 探针删不掉不影响后续 (同权限下正式文件也能写)
+    return false;
+  }
+}
+
+/** 读取目录 ACL 摘要 (报错里带上, 方便远程定位) */
+function dirAclSummary(dir: string): string {
+  try {
+    const out = execSync(`icacls "${dir}"`, {
+      windowsHide: true,
+      timeout: 15000,
+      encoding: "utf8",
+    }) as string;
+    return out
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(0, 8)
+      .join(" | ");
+  } catch {
+    return "";
   }
 }
 
@@ -283,7 +359,7 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
   assertDirWritable(
     target.resourcesDir,
     isAdmin()
-      ? "目录可能被安全软件锁定, 请检查后重试"
+      ? "管理员权限下仍被拒绝 (已尝试自动修复目录 ACL) —— 多为希沃管家防卸载/自我保护或杀软拦截, 可先在管家设置里关闭防护后重试"
       : "当前不是管理员权限 —— 请先点「以管理员身份重启」完成提权后再安装"
   );
 
@@ -310,7 +386,21 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
     }
   }
 
-  // ---- 3. 备份 ----
+  // ---- 2.5 卸载内核过滤驱动 (上游同款, EPERM 的真正根因) ----
+  // 希沃的 SeewoKeLiteLady 过滤驱动会在内核层拦截对管家目录的写入,
+  // 管理员权限也无效。动文件前必须先把它卸下来。
+  report(18, "卸载希沃自我保护驱动");
+  const unloadedDrivers = await unloadSeewoFilterDrivers();
+  if (unloadedDrivers.length > 0) {
+    console.warn(`[AuraSuite] 已卸载过滤驱动: ${unloadedDrivers.join(", ")}`);
+  }
+
+  // ---- 2.6 启动连续清杀 (上游 killer 语义) ----
+  // SCM 会在几秒内重新拉起管家进程重新锁文件, 备份/替换窗口内
+  // 持续清杀保证文件始终未被占用。安装收尾前必须停止。
+  startSeewoReaper(1000);
+
+  // ---- 3. 备份 (上游语义: 失败仅告警, 不阻断安装) ----
   report(25, "备份原版 asar");
   const backupPath = path.join(target.resourcesDir, ASAR_BACKUP_NAME);
   let firstInstall = false;
@@ -324,8 +414,15 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
         6
       );
     }
-    copyFileRobust(target.asarPath, backupPath);
-    firstInstall = true;
+    try {
+      copyFileRobust(target.asarPath, backupPath);
+      firstInstall = true;
+    } catch (err) {
+      // 上游语义: 备份失败仅告警, 继续安装
+      console.warn(
+        `[AuraSuite] 创建 ASAR 备份失败 (继续安装): ${(err as Error).message}`
+      );
+    }
   } else {
     // 备份已存在 —— 校验它是否可信 (能被解包且含关键目录)。
     // 坏备份会让后续每次安装都在损坏基础上叠加, 必须尽早发现。
@@ -333,10 +430,16 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
     if (!backupHealthy) {
       // 当前 asar 若健康, 用它重建备份; 否则报错, 避免覆盖唯一的原版参考
       if (isAsarStructurallySound(target.asarPath)) {
-        copyFileRobust(target.asarPath, backupPath);
-        console.warn(
-          "[AuraSuite] 原版备份已损坏, 已用当前 asar 重建备份"
-        );
+        try {
+          copyFileRobust(target.asarPath, backupPath);
+          console.warn(
+            "[AuraSuite] 原版备份已损坏, 已用当前 asar 重建备份"
+          );
+        } catch (err) {
+          console.warn(
+            `[AuraSuite] 备份重建失败 (继续安装): ${(err as Error).message}`
+          );
+        }
       } else {
         throw new InstallError(
           "原版备份与当前 app.asar 均不可用, 无法安全安装。请重新安装希沃管家后再试",
@@ -418,23 +521,16 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
     removeDir(targetAuraDir);
     copyDir(auraDir, targetAuraDir);
 
-    // ---- 9. 替换 asar ----
+    // ---- 9. 替换 asar (上游方式: 删除重试 + move 重试) ----
     report(88, "替换 app.asar");
     const originalAsar = path.join(target.resourcesDir, TARGET_ASAR_NAME);
 
-    // 替换必须完全在 resources 目录内完成。
-    // 真机踩坑: 从系统临时目录 rename 到 Program Files 会报
-    // "EXDEV: cross-device link not permitted" —— 两者不在同一卷。
-    // 故先把新包复制到目标目录内的临时名, 再同目录 rename 覆盖。
+    // staged 必须放在 resources 目录内 (同卷 rename 需求), 先把新包
+    // 复制进去 —— 该目录写入若仍被拦, 此处就会把真实错误报出来。
     const stagedAsar = path.join(
       target.resourcesDir,
       `${TARGET_ASAR_NAME}.new`
     );
-    const rolledAsar = path.join(
-      target.resourcesDir,
-      `${TARGET_ASAR_NAME}.replaced`
-    );
-
     try {
       copyFileRobust(patchedAsar, stagedAsar);
     } catch (err) {
@@ -444,32 +540,67 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
       );
     }
 
-    try {
-      // 同目录 rename: 原子替换, 避免中途崩溃留下半个文件
-      fs.renameSync(originalAsar, rolledAsar);
-      fs.renameSync(stagedAsar, originalAsar);
-      // 替换成功后删掉旧的 (备份文件 app.asar.bak 仍在, 可随时还原)
+    // 删除可能因瞬间被重新拉起的进程占用而失败 —— reaper 在持续清杀,
+    // 按上游语义重试 10 次 × 500ms。
+    let deleted = false;
+    let lastDeleteErr: unknown = null;
+    for (let i = 1; i <= 10 && !deleted; i++) {
       try {
-        fs.rmSync(rolledAsar);
-      } catch {
-        // 删不掉也无妨
+        fs.rmSync(originalAsar, { force: true });
+        deleted = !fs.existsSync(originalAsar);
+        if (!deleted) lastDeleteErr = new Error("rmSync 后文件仍存在");
+      } catch (err) {
+        lastDeleteErr = err;
       }
-    } catch (err) {
-      // 回滚: 把原版放回去
+      if (!deleted) await sleep(500);
+    }
+    if (!deleted) {
+      throw new InstallError(
+        `多次尝试后仍无法删除旧 app.asar (文件被占用): ${
+          lastDeleteErr instanceof Error ? lastDeleteErr.message : lastDeleteErr
+        }`,
+        6
+      );
+    }
+
+    // 移入: 同卷 rename 优先 (快), 失败降级为整块复制 (上游 shutil.move
+    // 的语义), 各带重试。
+    let moved = false;
+    let lastMoveErr: unknown = null;
+    for (let i = 1; i <= 5 && !moved; i++) {
       try {
-        if (fs.existsSync(rolledAsar) && !fs.existsSync(originalAsar)) {
-          fs.renameSync(rolledAsar, originalAsar);
+        fs.renameSync(stagedAsar, originalAsar);
+        moved = true;
+        break;
+      } catch (err) {
+        lastMoveErr = err;
+      }
+      try {
+        copyFileRobust(stagedAsar, originalAsar);
+        try {
+          fs.rmSync(stagedAsar, { force: true });
+        } catch {
+          /* 残留临时文件不影响结果 */
+        }
+        moved = true;
+      } catch (err) {
+        lastMoveErr = err;
+        await sleep(500);
+      }
+    }
+    if (!moved) {
+      // 回滚: 备份仍在, 用户可还原; 原包已被删除则尝试放回备份
+      try {
+        if (!fs.existsSync(originalAsar) && fs.existsSync(backupPath)) {
+          fs.copyFileSync(backupPath, originalAsar);
         }
       } catch {
-        // 回滚也失败, 只能靠备份恢复
-      }
-      try {
-        if (fs.existsSync(stagedAsar)) fs.rmSync(stagedAsar);
-      } catch {
-        // 忽略
+        /* 尽力而为 */
       }
       throw new InstallError(
-        `替换 app.asar 失败 (可能仍被管家进程占用): ${(err as Error).message}`,
+        `替换 app.asar 失败: ${
+          lastMoveErr instanceof Error ? lastMoveErr.message : lastMoveErr
+        }`,
         6
       );
     }
@@ -486,6 +617,8 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
     }
 
     // ---- 11. 重启 ----
+    // 先停掉清杀线程 —— 否则刚拉起的管家进程会被立刻杀掉。
+    stopSeewoReaper();
     // 启动失败不影响安装结果 —— 载荷已就位, 用户手动启动管家同样生效。
     let launchDesc: string | null = null;
     if (options.restartAfter !== false) {
@@ -518,6 +651,8 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
     const raw = err instanceof Error ? err.message : String(err);
     throw new InstallError(`步骤「${currentStep}」异常: ${raw}`, 1);
   } finally {
+    // 任何退出路径都要停掉清杀线程并清理临时目录
+    stopSeewoReaper();
     removeDir(tempRoot);
   }
 }
@@ -544,6 +679,10 @@ export async function uninstall(
     );
   }
 
+  progress(20, "卸载希沃自我保护驱动");
+  await unloadSeewoFilterDrivers();
+  startSeewoReaper(1000);
+
   progress(40, "还原原版 app.asar");
   const backupPath = path.join(target.resourcesDir, ASAR_BACKUP_NAME);
   const asarPath = path.join(target.resourcesDir, TARGET_ASAR_NAME);
@@ -557,6 +696,7 @@ export async function uninstall(
   removeDir(path.join(target.resourcesDir, PAYLOAD_DIR_NAME));
 
   progress(90, "重启希沃管家");
+  stopSeewoReaper();
   await launchSeewo(target.assistantDir);
 
   progress(100, "卸载完成");
