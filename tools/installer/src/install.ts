@@ -21,6 +21,7 @@ import {
   launchSeewo,
   unloadSeewoFilterDrivers,
   listFilterDrivers,
+  isSeewoFilterDriver,
   startSeewoReaper,
   stopSeewoReaper,
 } from "./process";
@@ -192,7 +193,22 @@ function removeDir(dir: string): void {
  * 此时先自愈: takeown 接管所有权 + icacls 给管理员组完全控制,
  * 重试探针; 仍失败则把 ACL 明细写进报错, 一次定位。
  */
-async function assertDirWritable(dir: string, hint: string): Promise<void> {
+/**
+ * 目录写入权限探测 (不再硬失败)。
+ *
+ * 三轮真机踩坑后的结论:
+ *   1. 非管理员 → Program Files 必拒, 这个必须当场拦下并指引提权。
+ *   2. 管理员仍 EPERM → 内核过滤驱动拦截 (SeewoKeLady 无卸载回调卸不掉;
+ *      机器上还挂着 360AntiSteal/360FsFlt/DsArk 等防护驱动)。此时预检
+ *      失败不代表后续必然失败 —— 上游 Python 版从不预检, 直接做文件
+ *      操作也能装上 (防护软件对"复制既有文件"与"创建陌生探针文件"
+ *      的拦截策略并不相同, 探针可能误报)。
+ *
+ * 因此管理员下探测失败仅返回 false 由调用方告警并继续, 与上游一致。
+ *
+ * @returns 目录当前是否可写
+ */
+async function assertDirWritable(dir: string, hint: string): Promise<boolean> {
   const probe = path.join(dir, `.aura-write-probe-${Date.now()}`);
 
   const tryWrite = (): boolean => {
@@ -209,24 +225,39 @@ async function assertDirWritable(dir: string, hint: string): Promise<void> {
     }
   };
 
-  if (tryWrite()) return;
+  if (tryWrite()) return true;
 
-  // 管理员下仍写不进 —— 尝试修复目录 ACL 后重试
-  if (isAdmin() && tryGrantDir(dir) && tryWrite()) {
-    console.warn("[AuraSuite] 目标目录 ACL 已修复 (takeown + icacls)");
-    return;
+  // 真机实测: 360 等防护的首次拦截常是可放行的弹窗/瞬时判定,
+  // 第二次尝试即通过 —— 先补一针再下结论。
+  await sleep(2000);
+  if (tryWrite()) {
+    console.warn("[AuraSuite] 写入预探针首次被拦, 重试即通过 (防护软件瞬时判定)");
+    return true;
   }
 
-  // 附上当前仍挂载的过滤驱动清单 —— 内核拦截排障的关键证据
+  if (!isAdmin()) {
+    throw new InstallError(
+      `目标目录无写入权限 —— ${hint}`,
+      6
+    );
+  }
+
+  // 管理员下仍写不进: 尝试 ACL 自愈, 仍失败则告警放行 (上游语义)
+  if (tryGrantDir(dir) && tryWrite()) {
+    console.warn("[AuraSuite] 目标目录 ACL 已修复 (takeown + icacls)");
+    return true;
+  }
+
   const filters = await listFilterDrivers();
-  const filterInfo = filters.length > 0 ? `。当前过滤驱动: ${filters.join(", ")}` : "";
-  const detail = dirAclSummary(dir);
-  throw new InstallError(
-    `目标目录无写入权限 —— ${hint}` +
-      (detail ? `。目录 ACL 明细: ${detail}` : "") +
-      filterInfo,
-    6
+  const avPresent = filters.some((f) => /^360|DsArk|AntiSteal/i.test(f));
+  const seewoDrv = filters.filter((f) => isSeewoFilterDriver(f));
+  console.warn(
+    `[AuraSuite] 写入预探针失败 (继续按上游流程安装): ` +
+      `希沃防护驱动 ${seewoDrv.length ? seewoDrv.join(",") + " (部分不支持动态卸载)" : "无"}; ` +
+      `${avPresent ? "检测到 360 系防护驱动 —— 若后续 EPERM, 请退出 360 安全卫士(托盘右键退出)或把 AuraSuite 加入信任区后重试; " : ""}` +
+      `当前过滤驱动: ${filters.join(", ")}`
   );
+  return false;
 }
 
 /**
@@ -396,14 +427,16 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
   // ---- 2.7 写入权限预检 (必须在卸载过滤驱动之后) ----
   // 顺序踩坑: 预检曾排在卸载驱动之前 —— 过滤驱动还在内核里挂着,
   // 管理员写探针也必 EPERM, 白白在预检处报错退出。
-  // 现在驱动已卸、进程已清, 这里探针失败就只剩真实的权限/锁问题。
+  // 预检语义 (上游一致): 非管理员硬失败; 管理员探针失败仅告警放行,
+  // 让真实安装步骤报真实错误 (探针对陌生文件名可能误报)。
   report(20, "检查目标目录写入权限");
-  await assertDirWritable(
+  const dirWritable = await assertDirWritable(
     target.resourcesDir,
-    isAdmin()
-      ? "管理员权限下仍被拒绝 (已尝试修复 ACL 且已卸载已知过滤驱动) —— 请对照报错里的过滤驱动清单, 可能有其他希沃防护驱动"
-      : "当前不是管理员权限 —— 请先点「以管理员身份重启」完成提权后再安装"
+    "当前不是管理员权限 —— 请先点「以管理员身份重启」完成提权后再安装"
   );
+  if (!dirWritable) {
+    report(22, "预探针失败, 按上游流程继续尝试");
+  }
 
   // ---- 3. 备份 (上游语义: 失败仅告警, 不阻断安装) ----
   report(25, "备份原版 asar");

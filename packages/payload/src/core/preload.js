@@ -1,6 +1,6 @@
 // @ts-check
 
-const __AURA_VERSION__ = "v1.0.4";
+const __AURA_VERSION__ = "v1.0.5";
 
 (() => {
   // 上下文判定: 只有在 preload (渲染进程) 里才有 ipcRenderer。

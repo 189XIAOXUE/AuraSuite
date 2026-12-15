@@ -1,6 +1,6 @@
 {
   "name": "@aurasuite/payload",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "description": "AuraSuite 注入载荷 —— 注入进希沃管家 Electron 进程执行的功能层",
   "license": "GPL-3.0-or-later",
