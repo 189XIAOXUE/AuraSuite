@@ -27,7 +27,7 @@ const GH_IPS = [
 function resolveHost(hostname) {
   return new Promise((resolve, reject) => {
     dns.lookup(hostname, { family: 4 }, (err, addr) =>
-      err ? reject(err) : resolve([addr])
+      err ? reject(err) : resolve(addr)
     );
   });
 }
