@@ -1,6 +1,6 @@
 {
   "name": "@aurasuite/shared",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "AuraSuite 共享类型与契约 (payload 与 controller 共用)",
   "license": "GPL-3.0-or-later",

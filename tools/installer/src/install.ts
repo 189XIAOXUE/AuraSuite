@@ -20,6 +20,7 @@ import {
   listSeewoProcesses,
   launchSeewo,
   unloadSeewoFilterDrivers,
+  listFilterDrivers,
   startSeewoReaper,
   stopSeewoReaper,
 } from "./process";
@@ -191,7 +192,7 @@ function removeDir(dir: string): void {
  * 此时先自愈: takeown 接管所有权 + icacls 给管理员组完全控制,
  * 重试探针; 仍失败则把 ACL 明细写进报错, 一次定位。
  */
-function assertDirWritable(dir: string, hint: string): void {
+async function assertDirWritable(dir: string, hint: string): Promise<void> {
   const probe = path.join(dir, `.aura-write-probe-${Date.now()}`);
 
   const tryWrite = (): boolean => {
@@ -216,10 +217,14 @@ function assertDirWritable(dir: string, hint: string): void {
     return;
   }
 
+  // 附上当前仍挂载的过滤驱动清单 —— 内核拦截排障的关键证据
+  const filters = await listFilterDrivers();
+  const filterInfo = filters.length > 0 ? `。当前过滤驱动: ${filters.join(", ")}` : "";
   const detail = dirAclSummary(dir);
   throw new InstallError(
     `目标目录无写入权限 —— ${hint}` +
-      (detail ? `。目录 ACL 明细: ${detail}` : ""),
+      (detail ? `。目录 ACL 明细: ${detail}` : "") +
+      filterInfo,
     6
   );
 }
@@ -351,18 +356,6 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
     throw new InstallError(`目标 asar 不存在: ${target.asarPath}`, 3);
   }
 
-  // ---- 1.5 写入权限预检 ----
-  // Program Files 无管理员权限时, 后面所有写操作都会 EPERM。
-  // 提前探针, 给出可操作的指引 (点「以管理员身份重启」), 而不是
-  // 让用户在备份步骤看到一句裸的 EPERM。
-  report(10, "检查目标目录写入权限");
-  assertDirWritable(
-    target.resourcesDir,
-    isAdmin()
-      ? "管理员权限下仍被拒绝 (已尝试自动修复目录 ACL) —— 多为希沃管家防卸载/自我保护或杀软拦截, 可先在管家设置里关闭防护后重试"
-      : "当前不是管理员权限 —— 请先点「以管理员身份重启」完成提权后再安装"
-  );
-
   // ---- 2. 结束进程 ----
   // 管家是 Windows 服务, 会被 SCM 自动拉起 —— 必须先停服务再杀进程,
   // 且按模式匹配 (Seewo*/HugoAura*/Aikari*) 而非硬编码固定进程名,
@@ -399,6 +392,18 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
   // SCM 会在几秒内重新拉起管家进程重新锁文件, 备份/替换窗口内
   // 持续清杀保证文件始终未被占用。安装收尾前必须停止。
   startSeewoReaper(1000);
+
+  // ---- 2.7 写入权限预检 (必须在卸载过滤驱动之后) ----
+  // 顺序踩坑: 预检曾排在卸载驱动之前 —— 过滤驱动还在内核里挂着,
+  // 管理员写探针也必 EPERM, 白白在预检处报错退出。
+  // 现在驱动已卸、进程已清, 这里探针失败就只剩真实的权限/锁问题。
+  report(20, "检查目标目录写入权限");
+  await assertDirWritable(
+    target.resourcesDir,
+    isAdmin()
+      ? "管理员权限下仍被拒绝 (已尝试修复 ACL 且已卸载已知过滤驱动) —— 请对照报错里的过滤驱动清单, 可能有其他希沃防护驱动"
+      : "当前不是管理员权限 —— 请先点「以管理员身份重启」完成提权后再安装"
+  );
 
   // ---- 3. 备份 (上游语义: 失败仅告警, 不阻断安装) ----
   report(25, "备份原版 asar");

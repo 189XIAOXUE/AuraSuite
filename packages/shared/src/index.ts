@@ -11,7 +11,7 @@
 // ---------------------------------------------------------------------------
 
 /** 单一版本号来源: 构建时由 tools/installer 注入, 禁止在别处硬编码 */
-export const AURASUITE_VERSION = "1.0.3";
+export const AURASUITE_VERSION = "1.0.4";
 
 /** 已验证可注入的希沃管家版本 */
 export const VERIFIED_SEEWO_HUGO_VERSION = "v1.6.7.4018";

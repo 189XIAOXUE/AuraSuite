@@ -303,6 +303,43 @@ export async function waitForExit(
 }
 
 /**
+ * 列出当前已加载的文件系统过滤驱动 (fltmc filters)。
+ *
+ * 输出形如:
+ *   Filter Name    Num Instances  Altitude  Frame
+ *   -------------- -------------- --------  -----
+ *   SeewoKeLiteLady         4      321000     0
+ *
+ * @returns 过滤驱动名数组 (解析失败返回空数组)
+ */
+export async function listFilterDrivers(): Promise<string[]> {
+  for (const args of [["filters"], ["filters", ""]]) {
+    try {
+      const { stdout } = await execFileAsync("fltmc", args, {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 20000,
+      });
+      const names: string[] = [];
+      for (const line of stdout.split(/\r?\n/)) {
+        // 数据行: 名字 后跟数字列 (实例数/高度/Frame)
+        const m = line.match(/^\s*(\S+)\s+\d+\s+\d+(?:\s+\d+)?\s*$/);
+        if (m && !/^filter$/i.test(m[1])) names.push(m[1]);
+      }
+      if (names.length > 0 || stdout.includes("-")) return names;
+    } catch {
+      // execFile 形态失败再试 shell 形态
+    }
+  }
+  return [];
+}
+
+/** 判断过滤驱动名是否属于希沃防护系 */
+export function isSeewoFilterDriver(name: string): boolean {
+  return /seewo|hugo|kelite|aikari/i.test(name);
+}
+
+/**
  * 卸载希沃内核文件系统过滤驱动 (上游 install_manager 同款)。
  *
  * 真机踩坑: 希沃管家带内核级自我保护 (过滤驱动 SeewoKeLiteLady)。
@@ -310,17 +347,22 @@ export async function waitForExit(
  * 直接拒绝 (EPERM) —— 改 ACL / takeown 都无效。
  *
  * 上游做法: 安装动文件前 `fltmc unload SeewoKeLiteLady` 把它卸下来。
+ * 这里比上游更进一步: 先枚举 fltmc filters, 凡希沃系驱动一律卸载,
+ * 避免新版本管家换了驱动名而漏掉。
  *
  * @returns 成功卸载的驱动名列表
  */
 export async function unloadSeewoFilterDrivers(): Promise<string[]> {
-  /** 真机观测到的希沃过滤驱动名 (与上游 config 一致) */
-  const FILTER_DRIVERS = ["SeewoKeLiteLady"];
   const unloaded: string[] = [];
-
   if (!isAdmin()) return unloaded;
 
-  for (const name of FILTER_DRIVERS) {
+  // 目标 = 已知驱动名 + 当前实际挂载的希沃系驱动
+  const targets = new Set<string>(["SeewoKeLiteLady"]);
+  for (const name of await listFilterDrivers()) {
+    if (isSeewoFilterDriver(name)) targets.add(name);
+  }
+
+  for (const name of targets) {
     try {
       await execAsync(`fltmc unload ${name}`, {
         windowsHide: true,
@@ -328,7 +370,7 @@ export async function unloadSeewoFilterDrivers(): Promise<string[]> {
       });
       unloaded.push(name);
     } catch {
-      // 驱动不存在 / 已卸载 / 名字不同 —— 不阻断, 让后续写探针兜底
+      // 驱动不存在 / 已卸载 —— 不阻断, 让后续写探针兜底
     }
   }
   return unloaded;
