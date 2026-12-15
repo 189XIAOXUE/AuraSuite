@@ -1,4 +1,4 @@
-import * as fs from "fs";
+import { fs } from "./fsx";
 import * as os from "os";
 import * as path from "path";
 import { SEEWO_RESOURCES_PATTERN, SEEWO_SERVICE_ROOT } from "./constants";
@@ -45,7 +45,7 @@ export function findResourcesDir(
 
   const walk = (dir: string, rel: string, depth: number): void => {
     if (depth > 6) return;
-    let entries: fs.Dirent[];
+    let entries: import("fs").Dirent[];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch {

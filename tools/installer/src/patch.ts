@@ -1,4 +1,4 @@
-import * as fs from "fs";
+import { fs } from "./fsx";
 import * as path from "path";
 import {
   INJECTION_ANCHORS,

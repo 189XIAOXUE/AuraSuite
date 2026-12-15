@@ -1,4 +1,4 @@
-import * as fs from "fs";
+import { fs } from "./fsx";
 import * as os from "os";
 import * as path from "path";
 import { extractAsar, createAsar, readAsarHeader } from "./asar";
@@ -177,7 +177,11 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
   const { payloadDir, target } = options;
   const progress = options.onProgress ?? (() => {});
 
-  const report = (pct: number, step: string): void => progress(pct, step);
+  const report = (pct: number, step: string): void => {
+    currentStep = step;
+    progress(pct, step);
+  };
+  let currentStep = "初始化";
 
   // ---- 1. 校验 ----
   report(5, "校验载荷与目标");
@@ -215,6 +219,15 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
   const backupPath = path.join(target.resourcesDir, ASAR_BACKUP_NAME);
   let firstInstall = false;
   if (!fs.existsSync(backupPath)) {
+    // 首次安装: 当前 asar 即唯一的"原版参考"。若它已损坏 (比如上游
+    // 安装器或旧版 AuraSuite 留下的坏包), 备份它只会把损坏固化, 后续
+    // 每次安装都在坏包上重建 —— 必须当场拒绝。
+    if (!isAsarStructurallySound(target.asarPath)) {
+      throw new InstallError(
+        "当前 app.asar 已损坏且无原版备份, 拒绝在坏包上安装。请先重新安装希沃管家 (恢复原版 app.asar) 后再试",
+        6
+      );
+    }
     fs.copyFileSync(target.asarPath, backupPath);
     firstInstall = true;
   } else {
@@ -401,6 +414,13 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
       elapsedMs: Date.now() - started,
       launchDesc,
     };
+  } catch (err) {
+    // 未知异常 (非 InstallError) 打上步骤标签 —— 真机排障时 UI 只显示
+    // 最终一行, 没有"哪一步炸的"就没法定位。典型如 Electron asar 补丁
+    // 引发的 "ENOENT, not found in ..."。
+    if (err instanceof InstallError) throw err;
+    const raw = err instanceof Error ? err.message : String(err);
+    throw new InstallError(`步骤「${currentStep}」异常: ${raw}`, 1);
   } finally {
     removeDir(tempRoot);
   }

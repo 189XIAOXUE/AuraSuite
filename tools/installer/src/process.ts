@@ -1,6 +1,6 @@
 import { execFile, exec, execSync } from "node:child_process";
 import { promisify } from "node:util";
-import * as fs from "node:fs";
+import { fs } from "./fsx";
 import * as path from "node:path";
 
 const execFileAsync = promisify(execFile);
