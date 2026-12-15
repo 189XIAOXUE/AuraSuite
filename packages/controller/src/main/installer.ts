@@ -259,36 +259,56 @@ export class InstallManager {
    *
    * 停止希沃管家服务需要管理员权限 —— 普通权限下安装必然失败。
    * 这个入口让用户一键提权重启, 而不是去目录里手动右键。
+   *
+   * 实测踩坑: node 的 spawn() 不带 UAC —— 拉起的还是普通权限实例,
+   * 表现为"点了提权按钮但还是普通权限"。Windows 提权必须走 runas
+   * 动词, 这里用 PowerShell Start-Process -Verb RunAs 触发 UAC 弹窗。
+   * 用户取消 UAC 时 Start-Process 会抛错, 原样返回失败原因。
    */
   async elevate(): Promise<ElevateResult> {
     if (this.isAdmin()) {
       return { ok: true, alreadyAdmin: true };
     }
 
+    const psQuote = (s: string): string =>
+      `'${String(s).replace(/'/g, "''")}'`;
+
     try {
-      const { spawn } = require("node:child_process") as typeof import("node:child_process");
+      const { exec } = require("node:child_process") as typeof import("node:child_process");
       const exePath = process.execPath;
-      const args = process.argv.slice(1).filter((a) => a !== "--elevated");
 
       // Electron 打包后 process.execPath 是 AuraSuite.exe 本身;
       // 未打包时是 electron.exe, 需要带上应用目录参数。
-      const spawnArgs = app.isPackaged
-        ? args
-        : [app.getAppPath(), ...args];
+      const argList = app.isPackaged
+        ? ["--elevated"]
+        : [app.getAppPath(), "--elevated"];
+      const argsPs = argList.map(psQuote).join(", ");
 
-      const child = spawn(exePath, [...spawnArgs, "--elevated"], {
-        detached: true,
-        stdio: "ignore",
-        // windowsHide: false 让 UAC 弹窗可见
+      const script =
+        `Start-Process -FilePath ${psQuote(exePath)} ` +
+        `-ArgumentList @(${argsPs}) -Verb RunAs`;
+      const cmd =
+        `powershell -NoProfile -ExecutionPolicy Bypass -Command "${script}"`;
+
+      await new Promise<void>((resolve, reject) => {
+        exec(cmd, { windowsHide: true, timeout: 60000 }, (err) =>
+          err ? reject(err) : resolve()
+        );
       });
-      child.unref();
+
+      // 提权成功 —— 关闭当前普通权限实例, 避免双窗口混乱
+      setTimeout(() => app.quit(), 1200);
 
       return { ok: true, alreadyAdmin: false };
     } catch (err) {
+      const msg = (err as Error).message || "";
+      const friendly = /canceled by the user|取消/i.test(msg)
+        ? "UAC 弹窗被取消"
+        : msg;
       return {
         ok: false,
         alreadyAdmin: false,
-        error: (err as Error).message,
+        error: friendly,
       };
     }
   }
