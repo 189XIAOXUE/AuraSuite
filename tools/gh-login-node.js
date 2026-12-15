@@ -18,8 +18,9 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-// GitHub CLI 的公开 OAuth client_id (gh 二进制内置)
-const CLIENT_ID = "Iv1.e7b89e013f801f03";
+// 经典 OAuth App (GitHub CLI web 登录同款) —— 设备码流程可发带 repo scope 的经典令牌。
+// Iv1.e7b89e013f801f03 (GitHub App 型) 发的细粒度 token 无 repo scope, 建仓 403。
+const CLIENT_ID = "178c6fc778ccc68e1d6a";
 const SCOPE = "repo,read:org,gist";
 
 // 候选 IP —— 本网络对 github.com 有部分 IP 干扰, 需轮换
@@ -52,9 +53,15 @@ function request(options, body, timeoutMs = 15000) {
         // 强制连到指定 IP。
         // 注意: Node 22 的 lookup 回调要传地址数组, 且 family 必须是
         // 数字 4 —— 传 cb(null, ip, 4) 会报 "Invalid IP address: undefined"。
-        lookup: (hostname, opts, cb) => {
-          cb(null, [{ address: options.ip, family: 4 }], 4);
-        },
+        // 仅当 options.ip 是真正的 IPv4 地址时才强制走该 IP；
+        // 传 hostname 会触发 Node "Invalid IP address" 直接挂掉。
+        ...(options.ip && /^\d{1,3}(\.\d{1,3}){3}$/.test(options.ip)
+          ? {
+              lookup: (hostname, opts, cb) => {
+                cb(null, [{ address: options.ip, family: 4 }], 4);
+              },
+            }
+          : {}),
       },
       (res) => {
         let data = "";
@@ -181,7 +188,7 @@ async function fetchUser(token) {
   const res = await request(
     {
       host: "api.github.com",
-      ip: "api.github.com", // api 域名未被干扰, 走正常 DNS
+      ip: null, // null → 不覆盖 lookup, 走系统 DNS (api 域名未被干扰)
       method: "GET",
       path: "/user",
       headers: {
@@ -224,6 +231,12 @@ function writeGhCredentials(login, token) {
 
   const token = await pollForToken(device.device_code, device.interval || 5);
   console.log("\n\n[login] 授权成功");
+  // 先落盘, 防止后续 API 失败导致 token 丢失
+  fs.writeFileSync(
+    path.join(os.tmpdir(), "aurasuite_gh_token"),
+    token,
+    "utf8"
+  );
 
   const user = await fetchUser(token);
   console.log(`[login] 登录用户: ${user.login}`);
@@ -235,11 +248,6 @@ function writeGhCredentials(login, token) {
   fs.writeFileSync(
     path.join(os.tmpdir(), "aurasuite_gh_login"),
     user.login,
-    "utf8"
-  );
-  fs.writeFileSync(
-    path.join(os.tmpdir(), "aurasuite_gh_token"),
-    token,
     "utf8"
   );
 

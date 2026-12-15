@@ -12,7 +12,10 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 
 const ROOT = path.resolve(__dirname, "..");
-const CLIENT_ID = "Iv1.e7b89e013f801f03";
+// 经典 OAuth App (GitHub CLI web 登录同款) —— 设备码流程可发带 repo scope 的经典令牌。
+// 注意: Iv1.e7b89e013f801f03 是 GitHub App 型客户端, 设备码发的细粒度 token
+// x-oauth-scopes 为空, 无建仓权限 (403 Resource not accessible by integration)。
+const CLIENT_ID = "178c6fc778ccc68e1d6a";
 const SCOPE = "repo,read:org,gist";
 
 const CANDIDATE_IPS = [
@@ -44,15 +47,26 @@ function request(options, body, timeoutMs = 15000) {
         headers: options.headers,
         timeout: timeoutMs,
         rejectUnauthorized: false,
-        lookup: (hostname, opts, cb) => {
-          cb(null, [{ address: options.ip, family: 4 }], 4);
-        },
+        // 仅当 options.ip 是真正的 IPv4 地址时才强制走该 IP；
+        // 传 hostname 会触发 Node "Invalid IP address" 直接挂掉。
+        ...(options.ip && /^\d{1,3}(\.\d{1,3}){3}$/.test(options.ip)
+          ? {
+              lookup: (hostname, opts, cb) => {
+                cb(null, [{ address: options.ip, family: 4 }], 4);
+              },
+            }
+          : {}),
       },
       (res) => {
         let data = "";
         res.on("data", (c) => (data += c));
         res.on("end", () =>
-          resolve({ status: res.statusCode, body: data, ip: options.ip })
+          resolve({
+            status: res.statusCode,
+            body: data,
+            headers: res.headers,
+            ip: options.ip,
+          })
         );
       }
     );
@@ -76,13 +90,13 @@ function parse(body) {
   }
 }
 
-/** api.github.com 走正常 DNS (该域名未被干扰) */
+/** api.github.com 走正常 DNS (该域名未被干扰, 且不能把 hostname 当 IP 传 lookup) */
 function api(path, token, method = "GET", payload = null) {
   const body = payload ? JSON.stringify(payload) : null;
   return request(
     {
       host: "api.github.com",
-      ip: "api.github.com",
+      ip: null, // null → 不覆盖 lookup, 走系统 DNS
       method,
       path,
       headers: {
@@ -258,10 +272,17 @@ function git(run, args) {
   let login = null;
 
   if (token) {
-    const u = parse((await api("/user", token)).body);
-    if (u && u.login) {
+    const res = await api("/user", token);
+    const u = parse(res.body);
+    const scopes = (res.headers && res.headers["x-oauth-scopes"]) || "";
+    if (u && u.login && scopes.includes("repo")) {
       login = u.login;
-      console.log(`[publish] 复用已有令牌: ${login}`);
+      console.log(`[publish] 复用已有令牌: ${login} (scopes: ${scopes})`);
+    } else if (u && u.login) {
+      console.log(
+        `[publish] 已有令牌缺 repo scope (scopes: ${scopes || "空"}), 重新走设备码流程…`
+      );
+      token = null;
     } else {
       token = null;
     }
@@ -276,11 +297,15 @@ function git(run, args) {
     console.log("[publish] 等待授权…");
 
     token = await pollForToken(device.device_code, device.interval || 5);
+    // 先落盘, 防止后续 API 失败导致 token 丢失
+    fs.writeFileSync(path.join(os.tmpdir(), "aurasuite_gh_token"), token, "utf8");
     const u = parse((await api("/user", token)).body);
-    if (!u || !u.login) throw new Error("无法获取登录用户");
+    if (!u || !u.login) {
+      const raw = (await api("/user", token)).body;
+      throw new Error(`无法获取登录用户: ${raw?.slice(0, 200)}`);
+    }
     login = u.login;
 
-    fs.writeFileSync(path.join(os.tmpdir(), "aurasuite_gh_token"), token, "utf8");
     fs.writeFileSync(path.join(os.tmpdir(), "aurasuite_gh_login"), login, "utf8");
     console.log(`\n[publish] 授权成功: ${login}`);
   }
