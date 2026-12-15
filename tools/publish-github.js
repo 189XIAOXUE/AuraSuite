@@ -16,7 +16,7 @@ const ROOT = path.resolve(__dirname, "..");
 // 注意: Iv1.e7b89e013f801f03 是 GitHub App 型客户端, 设备码发的细粒度 token
 // x-oauth-scopes 为空, 无建仓权限 (403 Resource not accessible by integration)。
 const CLIENT_ID = "178c6fc778ccc68e1d6a";
-const SCOPE = "repo,read:org,gist";
+const SCOPE = "repo,workflow,read:org,gist";
 
 const CANDIDATE_IPS = [
   "140.82.114.4",
@@ -233,6 +233,17 @@ function setupGitAuth(login, token) {
     { mode: 0o755 }
   );
 
+  // 直连不稳时, 通过本地 SOCKS5 中继推送 (tools/socks-relay.js):
+  //   AURASUITE_GIT_PROXY=socks5h://127.0.0.1:1080
+  const proxy = process.env.AURASUITE_GIT_PROXY;
+  const proxyEnv = proxy
+    ? {
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: "http.proxy",
+        GIT_CONFIG_VALUE_0: proxy,
+      }
+    : {};
+
   const run = (args) =>
     execFileSync("git", args, {
       cwd: ROOT,
@@ -241,6 +252,7 @@ function setupGitAuth(login, token) {
         ...process.env,
         GIT_ASKPASS: helper,
         GIT_TERMINAL_PROMPT: "0",
+        ...proxyEnv,
       },
     });
 
@@ -275,7 +287,7 @@ function git(run, args) {
     const res = await api("/user", token);
     const u = parse(res.body);
     const scopes = (res.headers && res.headers["x-oauth-scopes"]) || "";
-    if (u && u.login && scopes.includes("repo")) {
+    if (u && u.login && scopes.includes("repo") && scopes.includes("workflow")) {
       login = u.login;
       console.log(`[publish] 复用已有令牌: ${login} (scopes: ${scopes})`);
     } else if (u && u.login) {

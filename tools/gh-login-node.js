@@ -21,7 +21,7 @@ const path = require("node:path");
 // 经典 OAuth App (GitHub CLI web 登录同款) —— 设备码流程可发带 repo scope 的经典令牌。
 // Iv1.e7b89e013f801f03 (GitHub App 型) 发的细粒度 token 无 repo scope, 建仓 403。
 const CLIENT_ID = "178c6fc778ccc68e1d6a";
-const SCOPE = "repo,read:org,gist";
+const SCOPE = "repo,workflow,read:org,gist";
 
 // 候选 IP —— 本网络对 github.com 有部分 IP 干扰, 需轮换
 const CANDIDATE_IPS = [
