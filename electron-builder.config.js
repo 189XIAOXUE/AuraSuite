@@ -93,7 +93,7 @@ module.exports = {
   publish: [
     {
       provider: "github",
-      owner: process.env.AURASUITE_GH_OWNER || "HugoAura-CE",
+      owner: process.env.AURASUITE_GH_OWNER || "189XIAOXUE",
       repo: process.env.AURASUITE_GH_REPO || "AuraSuite",
       channel: "latest",
     },

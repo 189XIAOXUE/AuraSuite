@@ -13,10 +13,10 @@ const dns = require("node:dns");
 
 const PORT = Number(process.argv[2]) || 1080;
 
-/** github.com 候选 IP (实测可用的那批) */
+/** github.com 候选 IP (按当前实测可用度排序, 随时更新) */
 const GH_IPS = [
-  "20.247.166.64",
   "20.205.243.166",
+  "20.247.166.64",
   "20.27.177.113",
   "140.82.116.4",
   "140.82.116.3",
@@ -47,8 +47,8 @@ function dial(hostname, port) {
     } catch (e) {
       return reject(e);
     }
-    // 随机打散候选 IP, 避免每次都先撞同一个被干扰的地址
-    targets = targets.slice().sort(() => Math.random() - 0.5);
+    // 按顺序尝试 —— GH_IPS 顺序即当前可用度排序
+
     let lastErr = null;
     for (const ip of targets) {
       const ok = await new Promise((done) => {

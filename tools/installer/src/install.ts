@@ -170,6 +170,90 @@ function removeDir(dir: string): void {
 }
 
 /**
+ * 目录写入权限预检。
+ *
+ * 真机踩坑 (SeewoService_1.6.7.4018): 非管理员实例直接对
+ * Program Files 下的 resources 目录做 copyFileSync, 报
+ * "EPERM: operation not permitted, copyfile ... -> app.asar.bak",
+ * 错误出现在备份步骤, 用户看不出是权限问题。
+ *
+ * 安装前先写探针文件, 权限不足当场报错并给出明确指引。
+ */
+function assertDirWritable(dir: string, hint: string): void {
+  const probe = path.join(dir, `.aura-write-probe-${Date.now()}`);
+  try {
+    fs.writeFileSync(probe, "probe", "utf8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? "EPERM";
+    throw new InstallError(
+      `目标目录无写入权限 (${code}) —— ${hint}`,
+      6
+    );
+  }
+  try {
+    fs.rmSync(probe, { force: true });
+  } catch {
+    // 探针删不掉不影响后续 (同权限下正式文件也能写)
+  }
+}
+
+/**
+ * 健壮的单文件复制。
+ *
+ * copyFileSync 在 Windows 上的三类坑 (真机实测):
+ *   1. 目标已存在且带只读属性 → EPERM
+ *   2. 目标被残留进程占用 → EPERM/EBUSY
+ *   3. 权限不足 → EPERM
+ *
+ * 策略: 清残留目标 → 原生复制 → 失败降级为读入内存整块写出
+ * (流式语义, 绕开 copyfile 系统调用限制), 大小校验一致才算成功。
+ */
+export function copyFileRobust(src: string, dest: string, attempts = 3): void {
+  let lastErr: unknown = null;
+
+  for (let i = 0; i < attempts; i++) {
+    // 清掉可能存在的只读/残留目标
+    try {
+      if (fs.existsSync(dest)) {
+        try {
+          fs.chmodSync(dest, 0o666);
+        } catch {
+          /* 属性清不掉也继续 */
+        }
+        fs.rmSync(dest, { force: true });
+      }
+    } catch {
+      /* 继续尝试复制, 让真正的错误浮出来 */
+    }
+
+    try {
+      fs.copyFileSync(src, dest);
+      return;
+    } catch (err) {
+      lastErr = err;
+    }
+
+    // 降级: 整块读入写出 (绕开 copyfile 限制)
+    try {
+      const data = fs.readFileSync(src);
+      fs.writeFileSync(dest, data);
+      if (fs.statSync(dest).size === fs.statSync(src).size) {
+        return;
+      }
+      lastErr = new Error("流式复制后文件大小不一致");
+    } catch (err) {
+      lastErr = lastErr ?? err;
+    }
+  }
+
+  const raw = lastErr instanceof Error ? lastErr.message : String(lastErr);
+  const code = (lastErr as NodeJS.ErrnoException)?.code ?? "";
+  throw new Error(
+    `复制文件失败 (${code || "未知错误"}): ${src} -> ${dest}. ${raw}`
+  );
+}
+
+/**
  * 执行安装。
  */
 export async function install(options: InstallOptions): Promise<InstallResult> {
@@ -190,6 +274,18 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
   if (!fs.existsSync(target.asarPath)) {
     throw new InstallError(`目标 asar 不存在: ${target.asarPath}`, 3);
   }
+
+  // ---- 1.5 写入权限预检 ----
+  // Program Files 无管理员权限时, 后面所有写操作都会 EPERM。
+  // 提前探针, 给出可操作的指引 (点「以管理员身份重启」), 而不是
+  // 让用户在备份步骤看到一句裸的 EPERM。
+  report(10, "检查目标目录写入权限");
+  assertDirWritable(
+    target.resourcesDir,
+    isAdmin()
+      ? "目录可能被安全软件锁定, 请检查后重试"
+      : "当前不是管理员权限 —— 请先点「以管理员身份重启」完成提权后再安装"
+  );
 
   // ---- 2. 结束进程 ----
   // 管家是 Windows 服务, 会被 SCM 自动拉起 —— 必须先停服务再杀进程,
@@ -228,7 +324,7 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
         6
       );
     }
-    fs.copyFileSync(target.asarPath, backupPath);
+    copyFileRobust(target.asarPath, backupPath);
     firstInstall = true;
   } else {
     // 备份已存在 —— 校验它是否可信 (能被解包且含关键目录)。
@@ -237,7 +333,7 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
     if (!backupHealthy) {
       // 当前 asar 若健康, 用它重建备份; 否则报错, 避免覆盖唯一的原版参考
       if (isAsarStructurallySound(target.asarPath)) {
-        fs.copyFileSync(target.asarPath, backupPath);
+        copyFileRobust(target.asarPath, backupPath);
         console.warn(
           "[AuraSuite] 原版备份已损坏, 已用当前 asar 重建备份"
         );
@@ -340,7 +436,7 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
     );
 
     try {
-      fs.copyFileSync(patchedAsar, stagedAsar);
+      copyFileRobust(patchedAsar, stagedAsar);
     } catch (err) {
       throw new InstallError(
         `写入新 app.asar 失败: ${(err as Error).message}`,
@@ -455,7 +551,7 @@ export async function uninstall(
   if (!fs.existsSync(backupPath)) {
     throw new InstallError("未找到原版备份, 无法还原", 6);
   }
-  fs.copyFileSync(backupPath, asarPath);
+  copyFileRobust(backupPath, asarPath);
 
   progress(70, "清除功能载荷");
   removeDir(path.join(target.resourcesDir, PAYLOAD_DIR_NAME));
