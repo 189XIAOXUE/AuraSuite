@@ -401,6 +401,17 @@ body {
   transition: width 0.2s;
 }
 
+.progress-step {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+/* 更新下载进度条 */
+.update-progress {
+  border-color: var(--accent);
+}
+
 /* 权限提示 */
 .warn-box {
   margin-top: 12px;

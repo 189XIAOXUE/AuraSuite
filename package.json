@@ -1,6 +1,6 @@
 {
   "name": "aurasuite",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "private": true,
   "description": "AuraSuite - 希沃管家增强控制台 (统一控制器 + 内嵌注入载荷)",
   "license": "GPL-3.0-or-later",

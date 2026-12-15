@@ -423,6 +423,29 @@ function renderUpdatePanel(content) {
   }
   card.appendChild(info);
 
+  // 下载进度条 —— 仅在下载中/已就绪时显示
+  const lc = st && st.lastCheck;
+  if (
+    lc &&
+    (lc.event === "progress" || lc.event === "downloaded")
+  ) {
+    const box = el("div", "progress-box update-progress");
+    box.style.display = "";
+    const bar = el("div", "progress-bar");
+    const fill = el("div", "progress-fill");
+    fill.style.width =
+      lc.event === "downloaded" ? "100%" : Math.min(100, Math.max(0, lc.percent || 0)) + "%";
+    bar.appendChild(fill);
+    box.appendChild(bar);
+    const step = el("div", "progress-step");
+    step.textContent =
+      lc.event === "downloaded"
+        ? "已下载 " + (lc.version || "") + " —— 重启应用后自动安装"
+        : "正在下载更新 " + (lc.percent || 0) + "%";
+    box.appendChild(step);
+    card.appendChild(box);
+  }
+
   const actions = el("div", "actions");
   const checkBtn = el("button", "", "检查更新");
   checkBtn.disabled = !st || st.dev || !st.enabled;
