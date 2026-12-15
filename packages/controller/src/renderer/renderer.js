@@ -41,6 +41,11 @@ async function probeTarget() {
       "Aikari: " + status.aikari.status,
     ];
     setText("target-status", parts.join(" · "));
+    const targetEl = document.getElementById("target-status");
+    if (targetEl) {
+      targetEl.classList.toggle("online", online);
+      targetEl.classList.toggle("offline", !online);
+    }
 
     // 载荷在线状态变化时重渲染 —— 开关只在线上才允许操作
     if (online !== targetOnline) {
@@ -51,6 +56,8 @@ async function probeTarget() {
     }
   } catch (err) {
     setText("target-status", "状态探测失败: " + (err && err.message));
+    const targetEl = document.getElementById("target-status");
+    if (targetEl) targetEl.classList.remove("online", "offline");
   }
 }
 
@@ -91,6 +98,9 @@ function renderSidebar() {
   if (!sidebar) return;
   sidebar.textContent = "";
 
+  const label = el("div", "sidebar-label", "控制");
+  sidebar.appendChild(label);
+
   for (const cat of manifest.categories) {
     const btn = el("button", "", cat.name);
     btn.setAttribute("aria-current", String(cat.id === activeCategory));
@@ -103,6 +113,8 @@ function renderSidebar() {
   }
 
   // 安装管理固定在末尾
+  const sep = el("div", "sidebar-sep");
+  sidebar.appendChild(sep);
   const installBtn = el("button", "", "安装管理");
   installBtn.setAttribute("aria-current", String(activeCategory === INSTALL_CATEGORY));
   installBtn.addEventListener("click", () => {
