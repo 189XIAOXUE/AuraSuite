@@ -86,16 +86,15 @@ jobs:
       - name: 构建并发布
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # electron-builder 的 publish 用 generic provider 时不会自动上传,
-          # 这里改为 github provider, 由 GH_TOKEN 授权写 Release
-          AURASUITE_UPDATE_URL: ${{ secrets.AURASUITE_UPDATE_URL }}
+          AURASUITE_GH_OWNER: ${{ github.repository_owner }}
+          AURASUITE_GH_REPO: ${{ github.event.repository.name }}
         run: |
           npm run build
           npx electron-builder --win --publish always `
             --config electron-builder.config.js `
             --config.publish.provider=github `
             --config.publish.owner=${{ github.repository_owner }} `
-            --config.publish.repo=AuraSuite
+            --config.publish.repo=${{ github.event.repository.name }}
 
       - name: 附加校验清单
         uses: softprops/action-gh-release@v2

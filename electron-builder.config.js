@@ -80,19 +80,21 @@ module.exports = {
    * 发布配置 —— electron-builder 依此生成 app-update.yml 与 latest.yml,
    * electron-updater 运行时读取它们来实现检查/下载更新。
    *
-   * provider: "generic" —— 通用 HTTP 静态源。渠道未定时用这个最灵活:
-   * 把 release 目录整个发布到任意静态服务, 再用环境变量
-   * AURASUITE_UPDATE_URL 指向它即可 (见 packages/controller/src/main/updater.ts)。
+   * provider: "github" —— 更新源指向 GitHub Releases:
+   *   https://github.com/<owner>/<repo>/releases/latest/download/latest.yml
+   * 公开仓库无需 token, 客户端直接下载。
+   *
+   * owner/repo 可用环境变量覆盖:
+   *   AURASUITE_GH_OWNER / AURASUITE_GH_REPO
    *
    * CI 发布时用 --publish never 避免自动上传; 手动发布用
    *   npx electron-builder --win --publish always
    */
   publish: [
     {
-      provider: "generic",
-      url:
-        process.env.AURASUITE_UPDATE_URL ||
-        "https://update.aurasuite.cn/releases",
+      provider: "github",
+      owner: process.env.AURASUITE_GH_OWNER || "HugoAura-CE",
+      repo: process.env.AURASUITE_GH_REPO || "AuraSuite",
       channel: "latest",
     },
   ],

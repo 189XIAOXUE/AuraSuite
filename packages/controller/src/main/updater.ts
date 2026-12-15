@@ -4,15 +4,19 @@ import { app, BrowserWindow } from "electron";
 /**
  * 自动更新。
  *
- * 更新源走 electron-builder 的通用 provider (latest.yml + 安装包)。
- * 部署方式: 把 release 目录整个发布到任意 HTTP 静态服务, 然后在
- * 环境变量 AURASUITE_UPDATE_URL 里给出该目录的地址即可。
+ * 更新源走 GitHub Releases:
+ *   https://github.com/<owner>/<repo>/releases/latest/download/latest.yml
  *
- * 之所以不用 electron-updater 的内置 provider (github/s3/bilibili...):
- *   本项目分发渠道未定, 用通用 provider 最灵活 —— 换源只改环境变量。
+ * 公开仓库无需 token —— 客户端直接下载更新包。
+ * owner/repo 可用环境变量覆盖:
+ *   AURASUITE_GH_OWNER / AURASUITE_GH_REPO
  *
- * 安全边界: 只接受 https 源; 开发态不检查更新。
+ * 安全边界: 开发态不检查更新; 私有仓库用 GH_TOKEN 环境变量注入凭据。
  */
+
+/** GitHub 更新源默认值 */
+export const DEFAULT_GH_OWNER = "HugoAura-CE";
+export const DEFAULT_GH_REPO = "AuraSuite";
 
 /** 更新事件 */
 export type UpdateEvent =
@@ -26,11 +30,11 @@ export type UpdateEvent =
 export interface UpdateStatus {
   /** 当前版本 */
   currentVersion: string;
-  /** 更新源地址 */
+  /** 更新源描述 (owner/repo) */
   feedUrl: string;
   /** 是否为开发态 (开发态不检查) */
   dev: boolean;
-  /** 是否可用 (源地址已配置) */
+  /** 是否可用 */
   enabled: boolean;
   /** 最近一次检查结果 */
   lastCheck?: {
@@ -43,23 +47,23 @@ export interface UpdateStatus {
 }
 
 export class UpdateManager {
-  private readonly feedUrl: string;
+  private readonly owner: string;
+  private readonly repo: string;
   /** 窗口获取器 (惰性 —— 注册 IPC 时窗口还没创建) */
   private readonly winGetter: () => BrowserWindow | null;
   private status: UpdateStatus;
 
   constructor(winGetter: () => BrowserWindow | null = () => null) {
     this.winGetter = winGetter;
-    this.feedUrl =
-      process.env.AURASUITE_UPDATE_URL?.trim() ||
-      "https://update.aurasuite.cn/releases";
+    this.owner = process.env.AURASUITE_GH_OWNER?.trim() || DEFAULT_GH_OWNER;
+    this.repo = process.env.AURASUITE_GH_REPO?.trim() || DEFAULT_GH_REPO;
 
     const dev = !app.isPackaged;
     this.status = {
       currentVersion: app.getVersion(),
-      feedUrl: this.feedUrl,
+      feedUrl: `${this.owner}/${this.repo}`,
       dev,
-      enabled: !dev && this.feedUrl.length > 0,
+      enabled: !dev,
     };
 
     if (this.status.enabled) {
@@ -72,9 +76,12 @@ export class UpdateManager {
     autoUpdater.autoDownload = true;
     autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.setFeedURL({
-      provider: "generic",
-      url: this.feedUrl,
+      provider: "github",
+      owner: this.owner,
+      repo: this.repo,
       channel: "latest",
+      // 私有仓库时用 GH_TOKEN 环境变量注入凭据
+      ...(process.env.GH_TOKEN ? { private: process.env.GH_TOKEN } : {}),
     });
 
     autoUpdater.on("checking-for-update", () => {
@@ -129,9 +136,7 @@ export class UpdateManager {
     if (!this.status.enabled) {
       this.record({
         event: "not-available",
-        error: this.status.dev
-          ? "开发态不检查更新"
-          : "未配置更新源 (AURASUITE_UPDATE_URL)",
+        error: this.status.dev ? "开发态不检查更新" : "更新未启用",
       });
       return this.status;
     }

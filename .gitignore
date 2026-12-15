@@ -9,10 +9,10 @@ Thumbs.db
 Artifacts/
 release/
 release-v*/
+rel-*/
 *.zip
 *.asar
 
 # 本地环境
 .env
 .env.local
-rel-final*/

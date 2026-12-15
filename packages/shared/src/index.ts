@@ -133,11 +133,11 @@ export const CONTROLLER_UPDATE = {
 export interface UpdateStatusInfo {
   /** 当前版本 */
   currentVersion: string;
-  /** 更新源地址 */
+  /** 更新源描述 (owner/repo) */
   feedUrl: string;
   /** 是否开发态 */
   dev: boolean;
-  /** 是否启用 (源已配置且非开发态) */
+  /** 是否启用 (非开发态即启用) */
   enabled: boolean;
   /** 最近一次检查结果 */
   lastCheck?: {

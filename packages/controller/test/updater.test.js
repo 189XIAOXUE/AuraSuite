@@ -36,18 +36,30 @@ test("dist/package.json 声明 electron-updater 依赖", () => {
   );
 });
 
-test("electron-builder 配置含 publish 段", () => {
+test("electron-builder 配置含 publish 段 (github provider)", () => {
   const src = fs.readFileSync(
     path.join(ROOT, "electron-builder.config.js"),
     "utf8"
   );
   assert.match(src, /publish\s*:/, "必须有 publish 配置");
-  assert.match(src, /provider\s*:\s*"generic"/, "应使用 generic provider");
+  assert.match(src, /provider\s*:\s*"github"/, "应使用 github provider");
+  assert.match(src, /owner\s*:/, "必须声明 owner");
+  assert.match(src, /repo\s*:/, "必须声明 repo");
 });
 
-test("产物里有 app-update.yml 且字段正确", () => {
-  // 找一个已构建的输出目录
-  const candidates = ["rel-final2", "rel-upd", "release", "rel-final"];
+test("更新源 owner/repo 可用环境变量覆盖", () => {
+  const src = fs.readFileSync(
+    path.join(ROOT, "packages", "controller", "src", "main", "updater.ts"),
+    "utf8"
+  );
+  assert.match(src, /AURASUITE_GH_OWNER/, "owner 应可环境变量覆盖");
+  assert.match(src, /AURASUITE_GH_REPO/, "repo 应可环境变量覆盖");
+  assert.match(src, /provider:\s*"github"/, "运行时也须用 github provider");
+});
+
+test("产物里有 app-update.yml 且指向 github", () => {
+  // 找最新的已构建输出目录
+  const candidates = ["rel-v2", "rel-v1", "rel-upd", "release", "rel-final"];
   let found = null;
   for (const dir of candidates) {
     const p = path.join(ROOT, dir, "win-unpacked", "resources", "app-update.yml");
@@ -61,9 +73,9 @@ test("产物里有 app-update.yml 且字段正确", () => {
     return;
   }
   const content = fs.readFileSync(found, "utf8");
-  assert.match(content, /^provider:\s*generic/m);
-  assert.match(content, /^url:\s*https?:\/\//m);
-  assert.match(content, /^channel:\s*\S+/m);
+  assert.match(content, /^provider:\s*github/m);
+  assert.match(content, /^owner:\s*\S+/m);
+  assert.match(content, /^repo:\s*\S+/m);
 });
 
 test("app-update.yml 位于 resources 根 (electron-updater 期望位置)", () => {
