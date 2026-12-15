@@ -47,6 +47,8 @@ function dial(hostname, port) {
     } catch (e) {
       return reject(e);
     }
+    // 随机打散候选 IP, 避免每次都先撞同一个被干扰的地址
+    targets = targets.slice().sort(() => Math.random() - 0.5);
     let lastErr = null;
     for (const ip of targets) {
       const ok = await new Promise((done) => {
