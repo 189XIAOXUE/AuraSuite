@@ -41,6 +41,11 @@ jobs:
       - name: 安装端到端
         run: npm run e2e:install
 
+      # build job 之前只做了 tsc+esbuild, release/ 下没有 exe —— 上传产物
+      # 一步报 "No files were found"。必须在 build job 里真正跑一次打包。
+      - name: 打包 Windows 安装包 (electron-builder)
+        run: npm run pack
+
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:

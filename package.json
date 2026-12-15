@@ -29,11 +29,11 @@
     "e2e:install": "node tools/e2e-install.js",
     "e2e:mock-host": "node tools/run-mock-host.js",
     "start": "npm run build && electron packages/controller",
-    "pack": "CODEBUDDY_SAFE_DELETE_ENABLED=0 electron-builder --win --publish never --config electron-builder.config.js",
+    "pack": "electron-builder --win --publish never --config electron-builder.config.js",
     "pack:portable": "npm run build && electron-builder --win portable --config electron-builder.config.js",
     "smoke": "node tools/smoke-controller.js",
     "lint": "eslint packages/*/src --ext .ts,.js",
-    "release": "CODEBUDDY_SAFE_DELETE_ENABLED=0 electron-builder --win --publish always --config electron-builder.config.js"
+    "release": "electron-builder --win --publish always --config electron-builder.config.js"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
