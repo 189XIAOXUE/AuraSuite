@@ -156,10 +156,10 @@ function createMainWindow(): BrowserWindow {
   const rendererPath = path.join(__dirname, "..", "renderer", "index.html");
 
   const win = new BrowserWindow({
-    width: 1180,
-    height: 760,
-    minWidth: 960,
-    minHeight: 600,
+    width: 920,
+    height: 620,
+    minWidth: 780,
+    minHeight: 540,
     show: false,
     backgroundColor: "#00000000",
     autoHideMenuBar: true,

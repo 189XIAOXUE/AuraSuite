@@ -60,6 +60,8 @@ async function probeTarget() {
 
 /** 特殊分类 id —— 安装管理不属于 manifest 的功能分类 */
 const INSTALL_CATEGORY = "__install__";
+/** 特殊分类 id —— 关于页 (作者信息), 不属于 manifest */
+const ABOUT_CATEGORY = "__about__";
 /**
  * manifest 里已有的 Aikari 分类 id。
  *
@@ -109,6 +111,16 @@ function renderSidebar() {
     renderContent();
   });
   sidebar.appendChild(installBtn);
+
+  // 关于 (作者信息) 固定在最后
+  const aboutBtn = el("button", "", "关于");
+  aboutBtn.setAttribute("aria-current", String(activeCategory === ABOUT_CATEGORY));
+  aboutBtn.addEventListener("click", () => {
+    activeCategory = ABOUT_CATEGORY;
+    renderSidebar();
+    renderContent();
+  });
+  sidebar.appendChild(aboutBtn);
 }
 
 function renderFeatureRow(feature) {
@@ -238,6 +250,11 @@ function renderContent() {
 
   if (activeCategory === INSTALL_CATEGORY) {
     renderInstallPanel(content);
+    return;
+  }
+
+  if (activeCategory === ABOUT_CATEGORY) {
+    renderAboutPanel(content);
     return;
   }
 
@@ -413,6 +430,71 @@ function renderUpdatePanel(content) {
   actions.appendChild(checkBtn);
   card.appendChild(actions);
 
+  content.appendChild(card);
+
+  // 作者简介 (安装页底部)
+  content.appendChild(renderAuthorCard());
+}
+
+/**
+ * 作者信息卡片 —— 关于页与安装页共用。
+ */
+function renderAuthorCard() {
+  const card = el("div", "feature about-card");
+  const info = el("div", "feature-info");
+  info.appendChild(el("div", "feature-name", "作者简介"));
+  info.appendChild(
+    el("div", "feature-desc", "AuraSuite · Author by 小林")
+  );
+  info.appendChild(
+    el(
+      "div",
+      "feature-desc",
+      "AuraSuite 控制台与载荷的全部功能均通过本控制台下发控制, 管家界面不保留任何第三方入口。"
+    )
+  );
+  const link = document.createElement("a");
+  link.href = "https://github.com/189XIAOXUE/AuraSuite";
+  link.target = "_blank";
+  link.rel = "noreferrer";
+  link.textContent = "GitHub: 189XIAOXUE/AuraSuite";
+  const linkLine = el("div", "feature-desc");
+  linkLine.appendChild(link);
+  info.appendChild(linkLine);
+  card.appendChild(info);
+  return card;
+}
+
+// ---------------------------------------------------------------------------
+// 关于 (作者)
+// ---------------------------------------------------------------------------
+
+function renderAboutPanel(content) {
+  content.appendChild(el("h2", "", "关于"));
+
+  content.appendChild(renderAuthorCard());
+
+  const card = el("div", "feature");
+  const info = el("div", "feature-info");
+  info.appendChild(el("div", "feature-name", "关于 AuraSuite"));
+  info.appendChild(
+    el("div", "feature-desc", "当前版本: v" + api.version)
+  );
+  info.appendChild(
+    el(
+      "div",
+      "feature-desc",
+      "组成: AuraSuite 控制台 (本程序) + 注入载荷 (随希沃管家运行) + 安装管理器。"
+    )
+  );
+  info.appendChild(
+    el(
+      "div",
+      "feature-desc",
+      "功能开关仅在本控制台操作; 载荷未连入时开关保持禁用。"
+    )
+  );
+  card.appendChild(info);
   content.appendChild(card);
 }
 
@@ -729,7 +811,7 @@ async function reloadManifest() {
 
 function bootstrap() {
   setText("version", "v" + api.version);
-  setText("aura-version", "AuraSuite v" + api.version);
+  setText("aura-version", "AuraSuite v" + api.version + " · by 小林");
   probeTarget();
   reloadManifest();
   refreshInstallState();
