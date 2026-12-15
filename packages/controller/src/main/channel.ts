@@ -119,7 +119,6 @@ export class ControllerChannel {
         this.pending.delete(id);
         reject(new Error(`请求超时: ${method}`));
       }, timeoutMs);
-      timer.unref?.();
 
       this.pending.set(id, { resolve, reject, timer, method });
       try {

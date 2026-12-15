@@ -11,6 +11,6 @@
     "start": "electron ."
   },
   "dependencies": {
-    "@aurasuite/shared": "1.0.0"
+    "@aurasuite/shared": "*"
   }
 }

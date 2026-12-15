@@ -5,7 +5,13 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { createAsar, readAsarFile, extractAsar } = require("../dist/asar.js");
-const { install, uninstall, checkStatus, InstallError } = require("../dist/install.js");
+const {
+  install,
+  uninstall,
+  checkStatus,
+  InstallError,
+  isAsarStructurallySound,
+} = require("../dist/install.js");
 const { detectTarget, resolveTargetLayout } = require("../dist/detect.js");
 
 // ---------------------------------------------------------------------------
@@ -37,6 +43,13 @@ function makeFakeTarget(root, mainJsContent) {
   fs.writeFileSync(path.join(src, "main.js"), mainJsContent, "utf8");
   fs.mkdirSync(path.join(src, "assets"));
   fs.writeFileSync(path.join(src, "assets", "logo.png"), "PNGDATA");
+  // 管家 asar 必须含这些目录节点, 否则 Electron 加载失败 (启动即退)
+  for (const dir of ["node_modules", "addons", "config"]) {
+    fs.mkdirSync(path.join(src, dir), { recursive: true });
+  }
+  fs.mkdirSync(path.join(src, "node_modules", "@cvte"), { recursive: true });
+  fs.writeFileSync(path.join(src, "node_modules", "@cvte", "pkg.json"), "{}");
+  fs.writeFileSync(path.join(src, "package.json"), '{"name":"fake"}');
   createAsar(src, path.join(resourcesDir, "app.asar"));
   fs.rmSync(src, { recursive: true, force: true });
 
@@ -449,6 +462,100 @@ test("安装: 备份文件在目标目录内且为原版", async () => {
     !backupMain.includes('require("./hook.js")'),
     "备份不应含注入, 否则无法还原"
   );
+
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+// ---------------------------------------------------------------------------
+// 坏 asar 自我修复
+// ---------------------------------------------------------------------------
+
+test("安装: 二次安装从原版备份重建, 不会在损坏产物上叠加", async () => {
+  // 实测踩坑: 早期实现从"当前 app.asar"解包。若当前 asar 已损坏
+  // (缺 node_modules / assets 目录节点), 解包后目录消失, 重新打包
+  // 只会更坏 —— 每次安装都在丢内容, 且不可逆。
+  //
+  // 修复: 解包源改为原版备份 (app.asar.bak), 它永不被覆盖。
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "asuite-repair-"));
+  const fake = makeFakeTarget(root, SAMPLE_MAIN_JS);
+  const payloadDir = makeFakePayload(path.join(root, "src"));
+  const target = {
+    assistantDir: fake.assistantDir,
+    resourcesDir: fake.resourcesDir,
+    asarPath: fake.asarPath,
+    unpackedDir: "",
+  };
+
+  await install({
+    payloadDir,
+    target,
+    killProcessesFirst: false,
+    restartAfter: false,
+  });
+
+  // 模拟损坏: 把当前 asar 换成"缺目录"的版本
+  const brokenSrc = path.join(root, "brokensrc");
+  fs.mkdirSync(brokenSrc, { recursive: true });
+  fs.writeFileSync(path.join(brokenSrc, "main.js"), SAMPLE_MAIN_JS);
+  fs.writeFileSync(path.join(brokenSrc, "package.json"), "{}");
+  createAsar(brokenSrc, fake.asarPath);
+  assert.equal(
+    isAsarStructurallySound(fake.asarPath),
+    false,
+    "构造的损坏 asar 应被判定为不健全"
+  );
+
+  // 再次安装 —— 应从备份重建, 恢复全部目录
+  await install({
+    payloadDir,
+    target,
+    killProcessesFirst: false,
+    restartAfter: false,
+  });
+
+  assert.equal(
+    isAsarStructurallySound(fake.asarPath),
+    true,
+    "二次安装后 asar 应恢复健全 (含 node_modules/assets 等目录)"
+  );
+
+  const checkDir = path.join(root, "check");
+  extractAsar(fake.asarPath, checkDir);
+  const main = fs.readFileSync(path.join(checkDir, "main.js"), "utf8");
+  assert.ok(
+    main.includes('require("./hook.js")'),
+    "重建后仍应含注入"
+  );
+
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("isAsarStructurallySound: 缺关键目录即判为不健全", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "asuite-sound-"));
+
+  // 完整结构 → 健全
+  const good = path.join(root, "good");
+  fs.mkdirSync(path.join(good, "node_modules"), { recursive: true });
+  fs.mkdirSync(path.join(good, "assets"), { recursive: true });
+  fs.mkdirSync(path.join(good, "addons"), { recursive: true });
+  fs.mkdirSync(path.join(good, "config"), { recursive: true });
+  fs.writeFileSync(path.join(good, "main.js"), "console.log(1)");
+  const goodAsar = path.join(root, "good.asar");
+  createAsar(good, goodAsar);
+  assert.equal(isAsarStructurallySound(goodAsar), true);
+
+  // 缺 node_modules → 不健全
+  const bad = path.join(root, "bad");
+  fs.mkdirSync(path.join(bad, "assets"), { recursive: true });
+  fs.mkdirSync(path.join(bad, "addons"), { recursive: true });
+  fs.mkdirSync(path.join(bad, "config"), { recursive: true });
+  fs.writeFileSync(path.join(bad, "main.js"), "console.log(1)");
+  const badAsar = path.join(root, "bad.asar");
+  createAsar(bad, badAsar);
+  assert.equal(isAsarStructurallySound(badAsar), false);
+
+  // 文件不存在 → 不健全
+  assert.equal(isAsarStructurallySound(path.join(root, "nope.asar")), false);
 
   fs.rmSync(root, { recursive: true, force: true });
 });

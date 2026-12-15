@@ -262,7 +262,6 @@ class PayloadChannel {
         this.pending.delete(id);
         reject(new Error(`请求超时: ${method}`));
       }, timeoutMs);
-      timer.unref?.();
       this.pending.set(id, { resolve, reject, timer });
       try {
         this.write({ id, method, payload });

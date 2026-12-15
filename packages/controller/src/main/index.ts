@@ -5,6 +5,7 @@ import {
   AURASUITE_VERSION,
   CONTROLLER_TO_PAYLOAD,
   CONTROLLER_INSTALL,
+  CONTROLLER_AIKARI,
   PAYLOAD_TO_CONTROLLER,
   type TargetStatus,
   type AuraConfig,
@@ -21,6 +22,7 @@ import {
   createInstallHandlers,
   resolvePayloadDir,
 } from "./installer";
+import { AikariManager, createAikariHandlers } from "./aikari";
 
 /**
  * AuraSuite 独立控制器主进程。
@@ -125,6 +127,15 @@ function registerIpc(): void {
 
   const installHandlers = createInstallHandlers(installManager);
   for (const [channelName, handler] of Object.entries(installHandlers)) {
+    ipcMain.handle(channelName, async (_event, payload: unknown) =>
+      (handler as (arg?: unknown) => unknown)(payload)
+    );
+  }
+
+  // Aikari 管理 —— 通过通道间接访问载荷侧的 Aikari 转发器
+  const aikariManager = new AikariManager(channel);
+  const aikariHandlers = createAikariHandlers({ manager: aikariManager });
+  for (const [channelName, handler] of Object.entries(aikariHandlers)) {
     ipcMain.handle(channelName, async (_event, payload: unknown) =>
       (handler as (arg?: unknown) => unknown)(payload)
     );

@@ -56,6 +56,13 @@ const PAYLOAD_DIR = path.join(ROOT, "packages", "payload", "src");
   fs.mkdirSync(path.join(src, "assets"), { recursive: true });
   fs.writeFileSync(path.join(src, "main.js"), SAMPLE_MAIN_JS, "utf8");
   fs.writeFileSync(path.join(src, "assets", "icon.png"), "ICONDATA");
+  fs.writeFileSync(path.join(src, "package.json"), '{"name":"fake"}');
+  // 管家 asar 必须含这些目录节点, 否则结构校验会判定为损坏
+  for (const dir of ["node_modules", "addons", "config"]) {
+    fs.mkdirSync(path.join(src, dir), { recursive: true });
+  }
+  fs.mkdirSync(path.join(src, "node_modules", "@cvte"), { recursive: true });
+  fs.writeFileSync(path.join(src, "node_modules", "@cvte", "pkg.json"), "{}");
   createAsar(src, path.join(resourcesDir, "app.asar"));
   fs.writeFileSync(path.join(assistantDir, "SeewoServiceAssistant.exe"), "MZ");
   fs.writeFileSync(path.join(assistantDir, "Verify.json"), '[{"k":1}]');

@@ -188,11 +188,12 @@ class AikariForwarder extends EventEmitter {
     };
 
     return new Promise((resolve, reject) => {
+      // 注意: 不能 unref —— 在途请求必须让进程保持存活, 否则进程会在
+      // 响应到达前静默退出, 请求凭空消失。超时后定时器自然释放。
       const timer = setTimeout(() => {
         this.pending.delete(eventId);
         reject(new Error(`Aikari 请求超时: ${method}`));
       }, timeoutMs);
-      timer.unref?.();
 
       this.pending.set(eventId, { resolve, reject, timer });
 

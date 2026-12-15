@@ -2,6 +2,11 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { randomUUID } from "node:crypto";
+import {
+  CONTROLLER_AIKARI,
+  type AikariStatusInfo,
+  type HostsStatus,
+} from "@aurasuite/shared";
 
 /**
  * Aikari 中转服务客户端。
@@ -107,6 +112,11 @@ export class AikariManager {
     return fs.existsSync(AIKARI_LAUNCHER);
   }
 
+  /** 载荷是否在线 —— 决定能否访问 Aikari */
+  hasPayload(): boolean {
+    return this.channel?.hasPayload ?? false;
+  }
+
   /** 本地推断的 Aikari 状态 (不依赖载荷) */
   localStatus(): AikariStatus {
     const installed = this.isInstalled();
@@ -201,6 +211,55 @@ export class AikariManager {
       { target }
     );
   }
+
+  /**
+   * Aikari 服务状态 —— 本地查 Windows 服务, 不依赖载荷。
+   */
+  async serviceStatus(): Promise<{
+    installed: boolean;
+    running: boolean;
+    serviceName: string;
+  }> {
+    const serviceName = AIKARI_SERVICE_NAME;
+    try {
+      const { execFile } = await import("node:child_process");
+      const { promisify } = await import("node:util");
+      const execFileAsync = promisify(execFile);
+      const { stdout } = await execFileAsync("sc", ["query", serviceName], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 15000,
+      });
+      const stateMatch = stdout.match(/STATE\s*:\s*\d+\s+(\S+)/i);
+      const state = stateMatch ? stateMatch[1].toUpperCase() : "UNKNOWN";
+      return {
+        installed: true,
+        running: state === "RUNNING",
+        serviceName,
+      };
+    } catch {
+      // 服务不存在
+      return { installed: false, running: false, serviceName };
+    }
+  }
+
+  /**
+   * 启停 Aikari 服务 (本地 sc 命令, 需要管理员权限)。
+   */
+  async controlService(action: "start" | "stop"): Promise<boolean> {
+    try {
+      const { exec } = await import("node:child_process");
+      const { promisify } = await import("node:util");
+      const execAsync = promisify(exec);
+      await execAsync(`sc ${action} "${AIKARI_SERVICE_NAME}"`, {
+        windowsHide: true,
+        timeout: 30000,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
 }
 
 /**
@@ -263,4 +322,96 @@ export class HostsManager {
       return false;
     }
   }
+
+  /** hosts 状态 */
+  static status(filePath?: string): HostsStatus {
+    const file = filePath ?? HostsManager.hostsPath();
+    let writable = false;
+    try {
+      fs.accessSync(file, fs.constants.W_OK);
+      writable = true;
+    } catch {
+      writable = false;
+    }
+    return {
+      path: file,
+      injected: HostsManager.isInjected(file),
+      writable,
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// IPC 处理工厂
+// ---------------------------------------------------------------------------
+
+/** IPC 处理工厂依赖 */
+export interface AikariHandlerDeps {
+  manager: AikariManager;
+}
+
+/**
+ * 创建 Aikari 相关的 IPC 处理器。
+ */
+export function createAikariHandlers(deps: AikariHandlerDeps) {
+  return {
+    [CONTROLLER_AIKARI.STATUS]: async (): Promise<AikariStatusInfo> => {
+      const status = await deps.manager.status();
+      const svc = await deps.manager.serviceStatus();
+      return {
+        ...status,
+        installed: status.installed || svc.installed,
+        running: svc.running,
+        payloadOnline: deps.manager.hasPayload(),
+      } as AikariStatusInfo;
+    },
+
+    [CONTROLLER_AIKARI.REQUEST]: async (arg: {
+      method: string;
+      data?: Record<string, unknown>;
+      module?: string;
+    }): Promise<{ success: boolean; code: number; data: unknown }> => {
+      if (!arg || typeof arg.method !== "string") {
+        throw new Error("非法的 Aikari 请求");
+      }
+      return deps.manager.request(arg.method, arg.data ?? {}, arg.module);
+    },
+
+    [CONTROLLER_AIKARI.LIFECYCLE_CONTROL]: async (arg: {
+      target: string;
+    }): Promise<{ success: boolean; result: boolean }> => {
+      if (!arg || typeof arg.target !== "string") {
+        throw new Error("缺少生命周期操作");
+      }
+      return deps.manager.lifecycleControl(arg.target);
+    },
+
+    [CONTROLLER_AIKARI.LIFECYCLE_QUERY]: async (arg: {
+      target: string;
+    }): Promise<{ success: boolean; result: boolean }> => {
+      if (!arg || typeof arg.target !== "string") {
+        throw new Error("缺少查询目标");
+      }
+      return deps.manager.lifecycleQuery(arg.target);
+    },
+
+    [CONTROLLER_AIKARI.HOSTS_STATUS]: async (): Promise<HostsStatus> =>
+      HostsManager.status(),
+
+    [CONTROLLER_AIKARI.HOSTS_INJECT]: async (): Promise<{
+      ok: boolean;
+      status: HostsStatus;
+    }> => ({
+      ok: HostsManager.inject(),
+      status: HostsManager.status(),
+    }),
+
+    [CONTROLLER_AIKARI.HOSTS_REMOVE]: async (): Promise<{
+      ok: boolean;
+      status: HostsStatus;
+    }> => ({
+      ok: HostsManager.remove(),
+      status: HostsManager.status(),
+    }),
+  };
 }

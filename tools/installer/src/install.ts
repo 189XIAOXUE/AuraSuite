@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { extractAsar, createAsar } from "./asar";
+import { extractAsar, createAsar, readAsarHeader } from "./asar";
 import { patchMainJsSource } from "./patch";
 import {
   TARGET_ASAR_NAME,
@@ -17,7 +17,7 @@ import {
   isAdmin,
   findTargetExe,
   listSeewoProcesses,
-  launchTarget,
+  launchSeewo,
 } from "./process";
 import type { TargetLayout } from "./detect";
 
@@ -88,6 +88,8 @@ export interface InstallResult {
   backupPath: string;
   /** 安装耗时 (毫秒) */
   elapsedMs: number;
+  /** 启动管家用的策略 (null = 未启动或启动失败) */
+  launchDesc?: string | null;
 }
 
 /** 载荷目录结构: payloadDir/core/{hook,preload,zeron}.js + payloadDir/aura/** */
@@ -125,6 +127,36 @@ function copyDir(src: string, dest: string): void {
     } else if (entry.isFile()) {
       fs.copyFileSync(s, d);
     }
+  }
+}
+
+/**
+ * 检查 asar 结构是否健全 —— 能解包且含关键目录。
+ *
+ * 关键不变量 (实测踩坑):
+ *   管家 asar 必须含 node_modules / assets / addons / config 目录节点,
+ *   缺任何一个都会让 Electron 加载失败 (管家启动即退, 无任何日志)。
+ *
+ * 判据: 能完整解包 + 顶层含必需目录。
+ */
+export function isAsarStructurallySound(asarPath: string): boolean {
+  if (!fs.existsSync(asarPath)) return false;
+
+  try {
+    const header = readAsarHeader(asarPath);
+    const top = Object.keys(header.files ?? {});
+    const required = ["node_modules", "assets", "addons", "config"];
+    for (const name of required) {
+      if (!top.includes(name)) return false;
+    }
+    // main.js 必须存在且有 size
+    const main = header.files?.["main.js"];
+    if (!main || typeof main.size !== "number" || main.size <= 0) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -185,6 +217,24 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
   if (!fs.existsSync(backupPath)) {
     fs.copyFileSync(target.asarPath, backupPath);
     firstInstall = true;
+  } else {
+    // 备份已存在 —— 校验它是否可信 (能被解包且含关键目录)。
+    // 坏备份会让后续每次安装都在损坏基础上叠加, 必须尽早发现。
+    const backupHealthy = isAsarStructurallySound(backupPath);
+    if (!backupHealthy) {
+      // 当前 asar 若健康, 用它重建备份; 否则报错, 避免覆盖唯一的原版参考
+      if (isAsarStructurallySound(target.asarPath)) {
+        fs.copyFileSync(target.asarPath, backupPath);
+        console.warn(
+          "[AuraSuite] 原版备份已损坏, 已用当前 asar 重建备份"
+        );
+      } else {
+        throw new InstallError(
+          "原版备份与当前 app.asar 均不可用, 无法安全安装。请重新安装希沃管家后再试",
+          6
+        );
+      }
+    }
   }
 
   // ---- 4. 解包 ----
@@ -197,7 +247,25 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
   const patchedAsar = path.join(tempRoot, "app-patched.asar");
 
   try {
-    extractAsar(target.asarPath, extractDir);
+    // 解包源必须是**原版备份**而不是当前 asar。
+    //
+    // 实测踩坑: 早期实现从当前 app.asar 解包。若当前 asar 已是"缺目录"的
+    // 坏产物 (node_modules / assets / addons / config 节点丢失),
+    // 解包后这些目录消失, 重新打包只会更坏 —— 坏上加坏, 且每次安装
+    // 都在丢内容。
+    //
+    // 原版备份 (app.asar.bak) 是首次安装时从原始 asar 复制的, 永不被
+    // 覆盖, 因此始终是可信基准。
+    const backupForExtract = path.join(target.resourcesDir, ASAR_BACKUP_NAME);
+    const extractSource = fs.existsSync(backupForExtract)
+      ? backupForExtract
+      : target.asarPath;
+
+    if (extractSource !== target.asarPath) {
+      report(37, "从原版备份重建 (避免在损坏产物上叠加)");
+    }
+
+    extractAsar(extractSource, extractDir);
 
     // ---- 5. patch main.js ----
     report(50, "注入 main.js");
@@ -309,12 +377,17 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
     }
 
     // ---- 11. 重启 ----
+    // 启动失败不影响安装结果 —— 载荷已就位, 用户手动启动管家同样生效。
+    let launchDesc: string | null = null;
     if (options.restartAfter !== false) {
       report(97, "重启希沃管家");
-      // exe 名随版本变, 按目录扫描定位
-      const exePath = findTargetExe(target.assistantDir);
-      if (exePath) {
-        await launchTarget(exePath);
+      const launched = await launchSeewo(target.assistantDir);
+      if (launched) {
+        launchDesc = launched.desc;
+      } else {
+        console.warn(
+          "[AuraSuite] 未能自动启动希沃管家, 请手动启动 (载荷已注入, 生效不受影响)"
+        );
       }
     }
 
@@ -326,6 +399,7 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
       stoppedServices,
       backupPath,
       elapsedMs: Date.now() - started,
+      launchDesc,
     };
   } finally {
     removeDir(tempRoot);
@@ -367,10 +441,7 @@ export async function uninstall(
   removeDir(path.join(target.resourcesDir, PAYLOAD_DIR_NAME));
 
   progress(90, "重启希沃管家");
-  const exePath = findTargetExe(target.assistantDir);
-  if (exePath) {
-    await launchTarget(exePath);
-  }
+  await launchSeewo(target.assistantDir);
 
   progress(100, "卸载完成");
   return {

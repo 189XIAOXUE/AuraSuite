@@ -393,10 +393,10 @@ const launcher = ({ central, windowName, config }) => {
             );
             if (!assistant) throw new Error("管家助手窗口未就绪");
             return new Promise((resolve, reject) => {
+              // 不 unref: 在途查询必须让进程保持存活
               const timer = setTimeout(() => {
                 reject(new Error(`Aikari 生命周期查询超时: ${target}`));
               }, 5000);
-              timer.unref?.();
               assistant.webContents.once(
                 "$aura.aikari.aikariLifecycleQueryResult",
                 (_e, result) => {

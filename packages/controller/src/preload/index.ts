@@ -3,6 +3,7 @@ import {
   AURASUITE_VERSION,
   CONTROLLER_TO_PAYLOAD,
   CONTROLLER_INSTALL,
+  CONTROLLER_AIKARI,
   PAYLOAD_TO_CONTROLLER,
   type FeatureManifest,
   type AuditRecord,
@@ -12,6 +13,8 @@ import {
   type InstallResult,
   type InstallProgress,
   type ElevateResult,
+  type AikariStatusInfo,
+  type HostsStatus,
 } from "@aurasuite/shared";
 
 /**
@@ -91,6 +94,44 @@ const api = {
   /** 以管理员身份重新启动自身 (UAC 提权) */
   elevate: (): Promise<ElevateResult> =>
     ipcRenderer.invoke(CONTROLLER_INSTALL.ELEVATE),
+
+  // -------------------------------------------------------------- Aikari
+
+  /** Aikari 状态 */
+  getAikariStatus: (): Promise<AikariStatusInfo> =>
+    ipcRenderer.invoke(CONTROLLER_AIKARI.STATUS),
+
+  /** 向 Aikari 发起请求 (经载荷转发) */
+  aikariRequest: (
+    method: string,
+    data?: Record<string, unknown>,
+    module?: string
+  ): Promise<{ success: boolean; code: number; data: unknown }> =>
+    ipcRenderer.invoke(CONTROLLER_AIKARI.REQUEST, { method, data, module }),
+
+  /** Aikari 生命周期控制 */
+  aikariLifecycleControl: (
+    target: string
+  ): Promise<{ success: boolean; result: boolean }> =>
+    ipcRenderer.invoke(CONTROLLER_AIKARI.LIFECYCLE_CONTROL, { target }),
+
+  /** Aikari 生命周期查询 */
+  aikariLifecycleQuery: (
+    target: string
+  ): Promise<{ success: boolean; result: boolean }> =>
+    ipcRenderer.invoke(CONTROLLER_AIKARI.LIFECYCLE_QUERY, { target }),
+
+  /** hosts 注入状态 */
+  getHostsStatus: (): Promise<HostsStatus> =>
+    ipcRenderer.invoke(CONTROLLER_AIKARI.HOSTS_STATUS),
+
+  /** 注入 hosts 行 */
+  injectHosts: (): Promise<{ ok: boolean; status: HostsStatus }> =>
+    ipcRenderer.invoke(CONTROLLER_AIKARI.HOSTS_INJECT),
+
+  /** 移除 hosts 行 */
+  removeHosts: (): Promise<{ ok: boolean; status: HostsStatus }> =>
+    ipcRenderer.invoke(CONTROLLER_AIKARI.HOSTS_REMOVE),
 
   /** 订阅安装进度 */
   onInstallProgress: (

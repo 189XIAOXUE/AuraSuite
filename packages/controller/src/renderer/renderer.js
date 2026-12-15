@@ -51,6 +51,14 @@ async function probeTarget() {
 
 /** 特殊分类 id —— 安装管理不属于 manifest 的功能分类 */
 const INSTALL_CATEGORY = "__install__";
+/**
+ * manifest 里已有的 Aikari 分类 id。
+ *
+ * 注意: 不要另造 "__aikari__" —— manifest 已经有一个叫"Aikari 中转"的分类,
+ * 造同名会造成侧边栏出现两个"Aikari 中转", 且点开渲染的是 manifest 内容
+ * 而不是我们的服务控制面板。
+ */
+const AIKARI_CATEGORY = "aikari";
 
 /** @type {{categories: any[], features: any[]}} */
 let manifest = { categories: [], features: [] };
@@ -58,6 +66,10 @@ let activeCategory = "";
 let installState = null;
 /** 是否以管理员身份运行 (null = 尚未探测) */
 let isAdmin = null;
+/** Aikari 状态 */
+let aikariState = null;
+/** hosts 注入状态 */
+let hostsState = null;
 
 function renderSidebar() {
   const sidebar = $("sidebar");
@@ -217,6 +229,11 @@ function renderContent() {
   for (const feature of cat.features) {
     content.appendChild(renderFeatureRow(feature));
   }
+
+  // Aikari 分类下追加服务控制与 hosts 管理面板
+  if (activeCategory === AIKARI_CATEGORY) {
+    renderAikariPanel(content);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -350,6 +367,168 @@ async function runElevate(btn) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Aikari 中转面板
+// ---------------------------------------------------------------------------
+
+function renderAikariPanel(content) {
+  // 不重复加标题 —— 分类标题已由 renderContent 输出
+
+  const st = aikariState;
+  if (!st) {
+    content.appendChild(el("p", "placeholder", "正在探测 Aikari…"));
+    return;
+  }
+
+  // 状态卡
+  const card = el("div", "feature");
+  const info = el("div", "feature-info");
+  info.appendChild(el("div", "feature-name", "Aikari 运行状态"));
+  info.appendChild(
+    el(
+      "div",
+      "feature-desc",
+      "安装: " +
+        (st.installed ? "已安装" : "未安装") +
+        " · 服务: " +
+        (st.running ? "运行中" : "未运行") +
+        " · 连接: " +
+        (st.connected ? "已连接" : "未连接") +
+        " · 版本: " +
+        (st.version || "未知")
+    )
+  );
+  info.appendChild(
+    el(
+      "div",
+      "feature-desc",
+      st.payloadOnline
+        ? "载荷已连入, 可通过通道访问 Aikari"
+        : "载荷未连入 —— Aikari 请求通道不可用 (请先安装载荷并启动希沃管家)"
+    )
+  );
+  if (st.endpoint) {
+    info.appendChild(el("div", "feature-desc", "WS 端点: " + st.endpoint));
+  }
+  card.appendChild(info);
+  content.appendChild(card);
+
+  // 操作按钮
+  const actions = el("div", "actions");
+
+  const refreshBtn = el("button", "", "刷新状态");
+  refreshBtn.addEventListener("click", () => refreshAikariState());
+  actions.appendChild(refreshBtn);
+
+  const svcStart = el("button", "", "启动 Aikari 服务");
+  svcStart.disabled = !st.installed;
+  svcStart.addEventListener("click", () => runAikariService("start"));
+  actions.appendChild(svcStart);
+
+  const svcStop = el("button", "", "停止 Aikari 服务");
+  svcStop.disabled = !st.installed;
+  svcStop.addEventListener("click", () => runAikariService("stop"));
+  actions.appendChild(svcStop);
+
+  content.appendChild(actions);
+
+  // hosts 管理
+  const h = hostsState;
+  const hostsCard = el("div", "feature");
+  const hostsInfo = el("div", "feature-info");
+  hostsInfo.appendChild(el("div", "feature-name", "hosts 注入 (MITM)"));
+  hostsInfo.appendChild(
+    el(
+      "div",
+      "feature-desc",
+      h
+        ? "状态: " +
+          (h.injected ? "已注入" : "未注入") +
+          " · 可写: " +
+          (h.writable ? "是" : "否 (需管理员)") +
+          " · 文件: " +
+          h.path
+        : "正在读取 hosts 状态…"
+    )
+  );
+  hostsCard.appendChild(hostsInfo);
+
+  const hostsActions = el("div", "actions");
+  const injectBtn = el("button", "", h && h.injected ? "移除注入" : "注入 hosts 行");
+  injectBtn.disabled = !h || !h.writable;
+  injectBtn.addEventListener("click", () => runHostsToggle(injectBtn));
+  hostsActions.appendChild(injectBtn);
+  hostsCard.appendChild(hostsActions);
+
+  content.appendChild(hostsCard);
+
+  // 权限提示
+  if (h && !h.writable) {
+    const warn = el("div", "warn-box");
+    warn.appendChild(el("div", "warn-title", "hosts 文件不可写"));
+    warn.appendChild(
+      el(
+        "div",
+        "feature-desc",
+        "修改 hosts 需要管理员权限。请以管理员身份运行 AuraSuite。"
+      )
+    );
+    const elevateBtn = el("button", "primary", "以管理员身份重启");
+    elevateBtn.addEventListener("click", () => runElevate(elevateBtn));
+    warn.appendChild(elevateBtn);
+    content.appendChild(warn);
+  }
+}
+
+async function refreshAikariState() {
+  try {
+    aikariState = await api.getAikariStatus();
+  } catch (err) {
+    aikariState = { installed: false, status: "error", error: String(err && err.message) };
+  }
+  try {
+    hostsState = await api.getHostsStatus();
+  } catch {
+    hostsState = null;
+  }
+  if (activeCategory === AIKARI_CATEGORY) renderContent();
+}
+
+async function runAikariService(action) {
+  setText("status-text", action === "start" ? "正在启动 Aikari 服务…" : "正在停止 Aikari 服务…");
+  try {
+    const result = await api.aikariLifecycleControl(action === "start" ? "startSvc" : "stopSvc");
+    setText(
+      "status-text",
+      result && result.success
+        ? "Aikari 服务操作成功"
+        : "Aikari 服务操作失败 (可能需要管理员权限)"
+    );
+  } catch (err) {
+    setText("status-text", "操作异常: " + (err && err.message));
+  } finally {
+    await refreshAikariState();
+  }
+}
+
+async function runHostsToggle(btn) {
+  btn.disabled = true;
+  try {
+    const injected = hostsState && hostsState.injected;
+    const result = injected ? await api.removeHosts() : await api.injectHosts();
+    hostsState = result.status;
+    setText(
+      "status-text",
+      result.ok ? "hosts 已更新" : "hosts 修改失败 (可能需要管理员权限)"
+    );
+  } catch (err) {
+    setText("status-text", "hosts 操作异常: " + (err && err.message));
+  } finally {
+    await refreshAikariState();
+    btn.disabled = false;
+  }
+}
+
 function setProgress(percent, step) {
   const box = $("install-progress");
   const fill = $("progress-fill");
@@ -454,6 +633,7 @@ function bootstrap() {
   probeTarget();
   reloadManifest();
   refreshInstallState();
+  refreshAikariState();
 
   api.onInstallProgress((p) => setProgress(p.percent, p.step));
 }

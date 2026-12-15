@@ -15,3 +15,4 @@ release-v*/
 # 本地环境
 .env
 .env.local
+rel-final*/

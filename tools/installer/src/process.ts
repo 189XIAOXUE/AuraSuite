@@ -329,6 +329,96 @@ export async function launchTarget(exePath: string): Promise<boolean> {
 }
 
 /**
+ * 启动希沃管家的候选路径。
+ *
+ * 管家不是直接运行 SeewoServiceAssistant.exe —— 它由 SeewoHugoLauncher.exe
+ * 按 BootConfig.json 拉起 (launcher + cmdline)。直接跑 assistant exe 在
+ * 部分环境会秒退 (单实例锁 / 缺少交互桌面)。
+ */
+export interface LaunchCandidate {
+  path: string;
+  /** 启动参数 */
+  args: string[];
+  /** 说明 */
+  desc: string;
+}
+
+/**
+ * 枚举管家启动候选 (按可靠性排序)。
+ */
+export function findLaunchCandidates(assistantDir: string): LaunchCandidate[] {
+  const candidates: LaunchCandidate[] = [];
+
+  // 1. 启动器 (最正规 —— 按 BootConfig 拉起)
+  const launcherRoot = path.dirname(assistantDir);
+  const launcher = path.join(launcherRoot, "SeewoHugoLauncher", "SeewoHugoLauncher.exe");
+  if (fs.existsSync(launcher)) {
+    candidates.push({ path: launcher, args: [], desc: "启动器" });
+  }
+
+  // 2. 管家主体 + BootConfig 里的 cmdline
+  const bootConfigPath = path.join(assistantDir, "BootConfig.json");
+  let cmdline = "--desktop";
+  try {
+    if (fs.existsSync(bootConfigPath)) {
+      const cfg = JSON.parse(fs.readFileSync(bootConfigPath, "utf8"));
+      if (cfg?.boot?.cmdline) cmdline = String(cfg.boot.cmdline);
+    }
+  } catch {
+    // 读不到就用默认值
+  }
+
+  const assistantExe = findTargetExe(assistantDir);
+  if (assistantExe) {
+    candidates.push({
+      path: assistantExe,
+      args: cmdline.split(" ").filter(Boolean),
+      desc: `管家主体 (${cmdline})`,
+    });
+    candidates.push({
+      path: assistantExe,
+      args: [],
+      desc: "管家主体 (无参数)",
+    });
+  }
+
+  return candidates;
+}
+
+/**
+ * 尝试启动希沃管家 —— 依次尝试各候选策略, 返回成功启动的那个。
+ *
+ * @returns 成功启动的候选描述; 全部失败返回 null
+ */
+export async function launchSeewo(
+  assistantDir: string,
+  waitMs = 3000
+): Promise<LaunchCandidate | null> {
+  const candidates = findLaunchCandidates(assistantDir);
+
+  for (const candidate of candidates) {
+    try {
+      const args = candidate.args.map((a) => `"${a}"`).join(" ");
+      await execAsync(`start "" "${candidate.path}" ${args}`.trim(), {
+        windowsHide: true,
+      });
+    } catch {
+      continue;
+    }
+
+    // 等一会儿看进程是否真的起来了
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    const running = await listSeewoProcesses();
+    // 主体进程名与 update assist 不同 —— 两者出现任一都算启动成功
+    if (running.some((p) => !/FreezeUpdateAssist|ProxyLayer/i.test(p.name))) {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+/**
  * 定位管家可执行文件 —— 按目录扫描, 不依赖固定文件名。
  */
 export function findTargetExe(assistantDir: string): string | null {

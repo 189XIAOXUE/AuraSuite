@@ -16,13 +16,15 @@
     "tools/installer"
   ],
   "scripts": {
-    "build": "tsc --build packages/shared packages/controller tools/installer && node tools/copy-assets.js && node tools/bundle.js",
+    "build": "node tools/sync-version.js && tsc --build packages/shared packages/controller tools/installer && node tools/copy-assets.js && node tools/bundle.js",
+    "version:sync": "node tools/sync-version.js",
     "build:clean": "tsc --build --clean packages/shared packages/controller tools/installer",
     "typecheck": "tsc --build --dry packages/shared packages/controller tools/installer",
     "typecheck:payload": "tsc --noEmit -p packages/payload/tsconfig.json",
-    "test": "node --test \"packages/payload/test/*.test.js\" \"tools/installer/test/*.test.js\"",
+    "test": "node --test \"packages/payload/test/*.test.js\" \"tools/installer/test/*.test.js\" \"packages/controller/test/*.test.js\"",
     "test:payload": "node --test \"packages/payload/test/*.test.js\"",
     "test:installer": "node --test \"tools/installer/test/*.test.js\"",
+    "test:controller": "node --test \"packages/controller/test/*.test.js\"",
     "start": "npm run build && electron packages/controller",
     "pack": "npm run build && electron-builder --win --config electron-builder.config.js",
     "pack:portable": "npm run build && electron-builder --win portable --config electron-builder.config.js",

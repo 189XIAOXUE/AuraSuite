@@ -76,6 +76,25 @@ interface AuraElevateResult {
   error?: string;
 }
 
+interface AuraAikariStatus {
+  installed: boolean;
+  detached: boolean;
+  connected: boolean;
+  launched: boolean;
+  status: string;
+  version: string;
+  authToken: string;
+  endpoint?: string;
+  payloadOnline?: boolean;
+  running?: boolean;
+}
+
+interface AuraHostsStatus {
+  path: string;
+  injected: boolean;
+  writable: boolean;
+}
+
 interface AuraSuiteRendererApi {
   version: string;
   getTargetStatus(): Promise<AuraTargetStatus>;
@@ -88,6 +107,21 @@ interface AuraSuiteRendererApi {
   uninstall(): Promise<AuraInstallResult>;
   isAdmin(): Promise<boolean>;
   elevate(): Promise<AuraElevateResult>;
+  getAikariStatus(): Promise<AuraAikariStatus>;
+  aikariRequest(
+    method: string,
+    data?: Record<string, unknown>,
+    module?: string
+  ): Promise<{ success: boolean; code: number; data: unknown }>;
+  aikariLifecycleControl(
+    target: string
+  ): Promise<{ success: boolean; result: boolean }>;
+  aikariLifecycleQuery(
+    target: string
+  ): Promise<{ success: boolean; result: boolean }>;
+  getHostsStatus(): Promise<AuraHostsStatus>;
+  injectHosts(): Promise<{ ok: boolean; status: AuraHostsStatus }>;
+  removeHosts(): Promise<{ ok: boolean; status: AuraHostsStatus }>;
   onInstallProgress(handler: (p: AuraInstallProgress) => void): () => void;
 }
 

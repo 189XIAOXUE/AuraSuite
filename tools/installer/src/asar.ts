@@ -4,19 +4,24 @@ import * as path from "path";
 /**
  * asar 包读写。
  *
- * 格式 (对照 Electron 官方 asar 实测字节布局):
- *   [0..4)    uint32 = 4                    (pickle payload size)
- *   [4..8)    uint32 = 8 + 4 + jsonLen      (header pickle 总长)
- *   [8..12)   uint32 = 4 + jsonLen          (header pickle payload)
+ * 格式 (对照 Electron 官方产出实测字节布局, 见 tools/asar-layout-measure.js):
+ *   [0..4)    uint32 = 4                    (外层 pickle 的 payload size)
+ *   [4..8)    uint32 = 8 + jsonLen          (header pickle 总长, 官方按此分配缓冲)
+ *   [8..12)   uint32 = 4 + jsonLen          (header pickle 的 payload size)
  *   [12..16)  uint32 = jsonLen              (JSON 字符串长度)
  *   [16..)    JSON header (utf8)
- *   payload 区起点 = 16 + jsonLen = 8 + u32@4
+ *   payload 区起点 = 16 + jsonLen = 8 + [4]
  *
  * header 里每个文件记录 offset/size, offset 是相对 payload 区起点的字节偏移。
  *
+ * 实测教训: [4] 必须是 8+jsonLen, 写成 12+jsonLen 会多出 4 字节, 导致
+ * 官方解析器把 pickle 迭代器读偏 —— 报 "Failed to read data with length of
+ * <垃圾值>", 表现为 Electron 加载该 asar 时直接退出 (管家秒退)。
+ *
  * 本实现只做 "整包解包 → 整包打包", 足够替换 main.js 与拷贝注入文件。
- * 官方 npm 包 `asar@3.2.0` 在 Node 22 下不可用 (其依赖 glob@7 的 promisify
- * 语义已失效, createPackage 会静默产出空包), 故自实现。
+ * 官方 npm 包 `asar@3.2.0` 与 `@electron/asar` 在 Node 22 下 createPackage
+ * 均不可用 (前者依赖 glob@7 的 promisify 语义失效, 后者 lstat 时序竞争),
+ * 故自实现。
  */
 
 interface AsarHeaderEntry {
@@ -114,6 +119,9 @@ export function extractAsar(asarPath: string, destDir: string): void {
       const outPath = path.join(base, name);
 
       if (entry.files) {
+        // 目录节点必须真实创建 —— 实测踩坑: 早期实现只在有文件时才 mkdir,
+        // 空目录 (如 assets / addons / config) 解包后消失, 重新打包时
+        // 这些目录节点从 header 丢失, Electron 加载该 asar 直接失败。
         fs.mkdirSync(outPath, { recursive: true });
         walk(entry.files, outPath, rel);
         continue;
@@ -193,6 +201,9 @@ export function createAsar(srcDir: string, outPath: string): void {
     for (let i = 0; i < segments.length - 1; i++) {
       const seg = segments[i];
       if (!node.files[seg]) {
+        // 必须创建**目录节点** —— 实测踩坑: 早期实现只建文件节点,
+        // 丢掉了 /node_modules /assets /addons 等目录, Electron 加载该
+        // asar 时依赖解析失败 → 管家启动即退。
         node.files[seg] = { files: {} };
       }
       node = node.files[seg] as Node;
@@ -204,13 +215,33 @@ export function createAsar(srcDir: string, outPath: string): void {
     };
   }
 
+  // 补齐**所有目录节点** —— 包含空目录 (如 assets / addons / config)。
+  // 实测踩坑: 早期实现只建文件节点的父目录, 空目录的节点从 header 丢失,
+  // Electron 加载该 asar 时找不到这些目录 → 管家启动即退。
+  const ensureDirs = (dir: string, prefix: string, node: Node): void => {
+    for (const name of fs.readdirSync(dir)) {
+      const abs = path.join(dir, name);
+      if (!fs.lstatSync(abs).isDirectory()) continue;
+      const rel = prefix ? `${prefix}/${name}` : name;
+      if (!node.files[name]) {
+        node.files[name] = { files: {} };
+      }
+      const child = node.files[name] as Node;
+      if (!child.files) child.files = {};
+      ensureDirs(abs, rel, child);
+    }
+  };
+  ensureDirs(srcDir, "", root);
+
   const headerJson = JSON.stringify(root);
   const headerBuf = Buffer.from(headerJson, "utf8");
   const jsonLen = headerBuf.length;
 
-  // 头部字段 (对照官方实测):
-  //   [0]=4  [4]=8+4+jsonLen  [8]=4+jsonLen  [12]=jsonLen
-  const headerPickleSize = 8 + 4 + jsonLen;
+  // 头部字段 (对照官方实测, 见文件头注释):
+  //   [0]=4  [4]=8+jsonLen  [8]=4+jsonLen  [12]=jsonLen
+  // [4] 必须是 8+jsonLen —— 官方解析器按它分配 header 缓冲, 多 4 字节
+  // 就会让 pickle 迭代器读偏, 最终表现为 Electron 无法加载该 asar。
+  const headerPickleSize = 8 + jsonLen;
 
   let offset = 0;
   const filesBuf = Buffer.alloc(cursor);

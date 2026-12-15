@@ -79,6 +79,49 @@ export interface ElevateResult {
   error?: string;
 }
 
+/** 控制器内部的 Aikari 管理通道 */
+export const CONTROLLER_AIKARI = {
+  STATUS: "$as.aikari.status",
+  REQUEST: "$as.aikari.request",
+  LIFECYCLE_CONTROL: "$as.aikari.lifecycleControl",
+  LIFECYCLE_QUERY: "$as.aikari.lifecycleQuery",
+  HOSTS_STATUS: "$as.aikari.hostsStatus",
+  HOSTS_INJECT: "$as.aikari.hostsInject",
+  HOSTS_REMOVE: "$as.aikari.hostsRemove",
+} as const;
+
+/** Aikari 状态 */
+export interface AikariStatusInfo {
+  /** 是否已安装 (本地 exe 存在) */
+  installed: boolean;
+  /** 是否已分离 (独立于管家运行) */
+  detached: boolean;
+  /** WS 是否已连接 */
+  connected: boolean;
+  /** 是否由本程序启动 */
+  launched: boolean;
+  /** 状态描述: dead/running/notReady/downloading/installing/notInstalled */
+  status: string;
+  /** 版本号 */
+  version: string;
+  /** 认证令牌 */
+  authToken: string;
+  /** WS 端点 (载荷侧探测) */
+  endpoint?: string;
+  /** 载荷是否在线 (决定能否访问 Aikari) */
+  payloadOnline?: boolean;
+}
+
+/** hosts 注入状态 */
+export interface HostsStatus {
+  /** hosts 文件路径 */
+  path: string;
+  /** 是否已注入 Aikari 行 */
+  injected: boolean;
+  /** 是否可写 */
+  writable: boolean;
+}
+
 /** 安装状态 */
 export interface InstallStatus {
   /** 是否已安装 (载荷目录存在) */
