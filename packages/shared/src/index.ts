@@ -11,7 +11,7 @@
 // ---------------------------------------------------------------------------
 
 /** 单一版本号来源: 构建时由 tools/installer 注入, 禁止在别处硬编码 */
-export const AURASUITE_VERSION = "1.0.9";
+export const AURASUITE_VERSION = "1.0.10";
 
 /** 已验证可注入的希沃管家版本 */
 export const VERIFIED_SEEWO_HUGO_VERSION = "v1.6.7.4018";
@@ -157,6 +157,8 @@ export interface InstallStatus {
   hasBackup: boolean;
   /** 希沃管家是否在运行 */
   targetRunning: boolean;
+  /** 载荷目录是否存在于目标 resources 下 (注入持久化标记) */
+  payloadPresent?: boolean;
   /** 目标目录路径 (未探测到时为空) */
   targetPath: string;
   /** 是否已探测到目标 */

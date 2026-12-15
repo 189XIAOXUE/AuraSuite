@@ -19,6 +19,7 @@ import {
   findTargetExe,
   listSeewoProcesses,
   launchSeewo,
+  startServices,
   unloadSeewoFilterDrivers,
   listFilterDrivers,
   isSeewoFilterDriver,
@@ -660,6 +661,17 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
     // 启动失败不影响安装结果 —— 载荷已就位, 用户手动启动管家同样生效。
     let launchDesc: string | null = null;
     if (options.restartAfter !== false) {
+      // 先恢复安装时停掉的希沃服务 —— 启动器等依赖服务就绪,
+      // 不恢复服务会表现为"自动拉起很慢/不自动运行" (真机踩坑)。
+      if (stoppedServices.length > 0) {
+        report(95, "恢复希沃管家服务");
+        const startedCount = await startServices(stoppedServices);
+        console.log(
+          `[AuraSuite] 已恢复服务 ${startedCount}/${stoppedServices.length}: ${stoppedServices.join(", ")}`
+        );
+        // 给服务一点初始化时间, 再拉起界面进程
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
       report(97, "重启希沃管家");
       const launched = await launchSeewo(target.assistantDir);
       if (launched) {
@@ -735,6 +747,10 @@ export async function uninstall(
 
   progress(90, "重启希沃管家");
   stopSeewoReaper();
+  if (shutdown.stoppedServices.length > 0) {
+    await startServices(shutdown.stoppedServices);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
   await launchSeewo(target.assistantDir);
 
   progress(100, "卸载完成");

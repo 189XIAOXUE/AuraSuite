@@ -840,8 +840,12 @@ function bootstrap() {
   refreshInstallState();
   refreshAikariState();
 
-  // 周期探测载荷在线状态 —— 上线/掉线实时联动开关可用性
-  setInterval(probeTarget, 5000);
+  // 周期探测载荷在线状态 —— 上线/掉线实时联动开关可用性;
+  // 顺带刷新安装状态, 避免"进程已退出还显示运行中"的过期快照
+  setInterval(() => {
+    probeTarget();
+    refreshInstallState();
+  }, 5000);
 
   api.onInstallProgress((p) => setProgress(p.percent, p.step));
 

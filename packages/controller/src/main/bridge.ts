@@ -210,6 +210,14 @@ export interface BridgeDeps {
   auraDir: string;
   version: string;
   defaultConfig: AuraConfig;
+  /**
+   * 目标本机探测 (管家进程/载荷落盘状态) —— 与载荷通道无关,
+   * 顶栏状态不再依赖"载荷已连入"才显示运行/注入。
+   */
+  targetProbe?: () => Promise<{
+    targetRunning: boolean;
+    payloadPresent: boolean;
+  } | null>;
 }
 
 export function createBridgeHandlers(deps: BridgeDeps) {
@@ -373,9 +381,22 @@ export function createBridgeHandlers(deps: BridgeDeps) {
     },
 
     [CONTROLLER_TO_PAYLOAD.GET_TARGET_STATUS]: async (): Promise<TargetStatus> => {
+      // 本机探测: 管家进程真实运行状态 + 载荷是否已落盘 (注入持久化标记)。
+      // 真机踩坑: 只看通道在线会误报 —— 载荷反向连接有延迟, 管家明明
+      // 在运行却显示"未运行/未注入"。
+      let probe: { targetRunning: boolean; payloadPresent: boolean } | null =
+        null;
+      if (deps.targetProbe) {
+        try {
+          probe = await deps.targetProbe();
+        } catch {
+          probe = null;
+        }
+      }
+
       const base: TargetStatus = {
-        running: false,
-        injected: payloadOnline(),
+        running: probe?.targetRunning ?? false,
+        injected: payloadOnline() || (probe?.payloadPresent ?? false),
         aikari: {
           installed: false,
           detached: false,

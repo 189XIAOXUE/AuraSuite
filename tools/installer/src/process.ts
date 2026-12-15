@@ -173,6 +173,31 @@ export async function stopService(name: string): Promise<boolean> {
 }
 
 /**
+ * 启动 Windows 服务 (安装收尾恢复用)。
+ *
+ * 安装时 shutdownSeewo 把希沃服务全部停掉; 只拉起管家 exe 而不恢复
+ * 服务, 启动器会等依赖服务就绪 —— 表现为"自动拉起很慢/不自动运行"。
+ */
+export async function startService(name: string): Promise<boolean> {
+  try {
+    await execAsync(`sc start "${name}"`, {
+      windowsHide: true,
+      timeout: 30000,
+    });
+    return true;
+  } catch {
+    // 服务可能是 MANUAL 触发型 / 已被拉起 / 需要延迟启动 —— 失败不阻断
+    return false;
+  }
+}
+
+/** 并发恢复一批服务, 返回成功启动数 */
+export async function startServices(names: string[]): Promise<number> {
+  const results = await Promise.all(names.map((n) => startService(n)));
+  return results.filter(Boolean).length;
+}
+
+/**
  * 强制结束进程 (按 PID)。
  */
 export async function killProcess(pid: number): Promise<boolean> {

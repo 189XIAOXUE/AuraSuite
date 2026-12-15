@@ -106,11 +106,26 @@ async function probeTargetStatus(): Promise<TargetStatus> {
 }
 
 function registerIpc(): void {
+  // 安装管理 (bridge 的 targetProbe 需要引用它, 故先创建)
+  const installManager = new InstallManager({
+    payloadDir: resolvePayloadDir(),
+    onProgress: (p) => {
+      mainWindow?.webContents.send(CONTROLLER_INSTALL.PROGRESS, p);
+    },
+  });
+
   const handlers = createBridgeHandlers({
     channel,
     auraDir: resolveAuraDir(),
     version: AURASUITE_VERSION,
     defaultConfig: loadDefaultConfig(),
+    targetProbe: async () => {
+      const st = await installManager.status();
+      return {
+        targetRunning: st.targetRunning,
+        payloadPresent: st.payloadPresent,
+      };
+    },
   });
 
   for (const [channelName, handler] of Object.entries(handlers)) {
@@ -118,14 +133,6 @@ function registerIpc(): void {
       (handler as (arg?: unknown) => unknown)(payload)
     );
   }
-
-  // 安装管理
-  const installManager = new InstallManager({
-    payloadDir: resolvePayloadDir(),
-    onProgress: (p) => {
-      mainWindow?.webContents.send(CONTROLLER_INSTALL.PROGRESS, p);
-    },
-  });
 
   const installHandlers = createInstallHandlers(installManager);
   for (const [channelName, handler] of Object.entries(installHandlers)) {

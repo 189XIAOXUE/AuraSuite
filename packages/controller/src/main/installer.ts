@@ -166,6 +166,7 @@ export class InstallManager {
       installed: st.installed,
       hasBackup: st.hasBackup,
       targetRunning: st.targetRunning,
+      payloadPresent: st.payloadPresent,
       targetPath: target.resourcesDir,
       targetFound: true,
     };
