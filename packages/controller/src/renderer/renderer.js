@@ -34,12 +34,21 @@ function el(tag, className, text) {
 async function probeTarget() {
   try {
     const status = await api.getTargetStatus();
+    const online = Boolean(status.injected);
     const parts = [
       status.running ? "希沃管家运行中" : "希沃管家未运行",
-      status.injected ? "注入已生效" : "未注入",
+      online ? "注入已生效" : "未注入",
       "Aikari: " + status.aikari.status,
     ];
     setText("target-status", parts.join(" · "));
+
+    // 载荷在线状态变化时重渲染 —— 开关只在线上才允许操作
+    if (online !== targetOnline) {
+      targetOnline = online;
+      if (activeCategory && activeCategory !== INSTALL_CATEGORY) {
+        renderContent();
+      }
+    }
   } catch (err) {
     setText("target-status", "状态探测失败: " + (err && err.message));
   }
@@ -64,6 +73,8 @@ const AIKARI_CATEGORY = "aikari";
 let manifest = { categories: [], features: [] };
 let activeCategory = "";
 let installState = null;
+/** 载荷是否在线 (反向通道已连入) —— false 时所有开关禁用 */
+let targetOnline = false;
 /** 是否以管理员身份运行 (null = 尚未探测) */
 let isAdmin = null;
 /** Aikari 状态 */
@@ -119,9 +130,19 @@ function renderFeatureRow(feature) {
   if (feature.state.missing) {
     info.appendChild(el("div", "feature-desc", "配置中缺失该项, 正在使用默认值"));
   }
+  if (!targetOnline) {
+    info.appendChild(
+      el(
+        "div",
+        "feature-desc warn",
+        "载荷未连入 —— 请先安装并启动希沃管家, 载荷上线后才能开关功能"
+      )
+    );
+  }
   row.appendChild(info);
 
-  const disabled = !feature.state.enabled;
+  // 只有载荷完全在线时开关才可用 —— 离线时写入配置也不会生效
+  const disabled = !feature.state.enabled || !targetOnline;
 
   if (feature.type === "switch") {
     const wrap = el("label", "switch");
@@ -713,6 +734,9 @@ function bootstrap() {
   reloadManifest();
   refreshInstallState();
   refreshAikariState();
+
+  // 周期探测载荷在线状态 —— 上线/掉线实时联动开关可用性
+  setInterval(probeTarget, 5000);
 
   api.onInstallProgress((p) => setProgress(p.percent, p.step));
 

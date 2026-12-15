@@ -164,6 +164,10 @@ body {
   overflow-wrap: anywhere;
 }
 
+.feature-desc.warn {
+  color: var(--warn);
+}
+
 /* 单选组 */
 .radio-group {
   display: flex;
