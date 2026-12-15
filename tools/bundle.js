@@ -27,7 +27,12 @@ const common = {
   minify: false,
   logLevel: "info",
   // electron 由运行时提供, 不能打进产物
-  external: ["electron"],
+  //
+  // electron-updater 也必须外置: 它在运行时读 electron-builder 生成的
+  // app-update.yml (位于 resources/), 且内部用动态 require 加载 provider
+  // 实现 —— 内联进 bundle 会导致更新源配置读不到。
+  // 外置后由 electron-builder 的依赖收集打进 app.asar/node_modules。
+  external: ["electron", "electron-updater"],
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
   },
@@ -52,17 +57,24 @@ async function main() {
   });
 
   // ---- 应用清单 (electron-builder 的 directories.app 指向本目录) ----
-  const version = require(path.join(ROOT, "package.json")).version;
+  const rootPkg = require(path.join(ROOT, "package.json"));
+  const version = rootPkg.version;
   fs.writeFileSync(
     path.join(OUT, "package.json"),
     JSON.stringify(
       {
-        name: "aurasuite-controller",
+        name: "AuraSuite",
         version,
         description: "AuraSuite - 希沃管家增强控制台",
         license: "GPL-3.0-or-later",
         author: "HugoAura-CE contributors",
         main: "main/index.cjs",
+        // electron-updater 被 esbuild 外置 (见 common.external),
+        // 必须在这里声明, electron-builder 才会把它收集进 app.asar。
+        // 不声明的话运行时 require 会失败, 自动更新整体不可用。
+        dependencies: {
+          "electron-updater": rootPkg.dependencies?.["electron-updater"] ?? "*",
+        },
       },
       null,
       2

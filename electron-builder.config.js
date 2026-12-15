@@ -75,4 +75,25 @@ module.exports = {
   },
   compression: "normal",
   asar: true,
+
+  /**
+   * 发布配置 —— electron-builder 依此生成 app-update.yml 与 latest.yml,
+   * electron-updater 运行时读取它们来实现检查/下载更新。
+   *
+   * provider: "generic" —— 通用 HTTP 静态源。渠道未定时用这个最灵活:
+   * 把 release 目录整个发布到任意静态服务, 再用环境变量
+   * AURASUITE_UPDATE_URL 指向它即可 (见 packages/controller/src/main/updater.ts)。
+   *
+   * CI 发布时用 --publish never 避免自动上传; 手动发布用
+   *   npx electron-builder --win --publish always
+   */
+  publish: [
+    {
+      provider: "generic",
+      url:
+        process.env.AURASUITE_UPDATE_URL ||
+        "https://update.aurasuite.cn/releases",
+      channel: "latest",
+    },
+  ],
 };

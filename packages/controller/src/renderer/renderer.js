@@ -70,6 +70,8 @@ let isAdmin = null;
 let aikariState = null;
 /** hosts 注入状态 */
 let hostsState = null;
+/** 更新状态 */
+let updateState = null;
 
 function renderSidebar() {
   const sidebar = $("sidebar");
@@ -341,6 +343,78 @@ function renderInstallPanel(content) {
     warn.appendChild(elevateBtn);
     content.appendChild(warn);
   }
+
+  renderUpdatePanel(content);
+}
+
+// ---------------------------------------------------------------------------
+// 自动更新面板
+// ---------------------------------------------------------------------------
+
+function renderUpdatePanel(content) {
+  const st = updateState;
+  const card = el("div", "feature");
+  const info = el("div", "feature-info");
+  info.appendChild(el("div", "feature-name", "版本与更新"));
+
+  if (!st) {
+    info.appendChild(el("div", "feature-desc", "正在读取更新状态…"));
+  } else {
+    const lc = st.lastCheck;
+    let line = "当前版本: " + st.currentVersion;
+    if (lc) {
+      if (lc.event === "available") {
+        line += " → 可更新到 " + lc.version;
+      } else if (lc.event === "progress") {
+        line += " → 下载中 " + lc.percent + "%";
+      } else if (lc.event === "downloaded") {
+        line += " → 已下载 " + lc.version + ", 重启后生效";
+      } else if (lc.event === "not-available") {
+        line += " (已是最新)";
+      } else if (lc.event === "error") {
+        line += " (检查失败: " + (lc.error || "未知") + ")";
+      }
+    }
+    info.appendChild(el("div", "feature-desc", line));
+    info.appendChild(el("div", "feature-desc", "更新源: " + st.feedUrl));
+    if (st.dev) {
+      info.appendChild(
+        el("div", "feature-desc", "开发态不检查更新 (打包后生效)")
+      );
+    }
+  }
+  card.appendChild(info);
+
+  const actions = el("div", "actions");
+  const checkBtn = el("button", "", "检查更新");
+  checkBtn.disabled = !st || st.dev || !st.enabled;
+  checkBtn.addEventListener("click", () => runUpdateCheck(checkBtn));
+  actions.appendChild(checkBtn);
+  card.appendChild(actions);
+
+  content.appendChild(card);
+}
+
+async function runUpdateCheck(btn) {
+  btn.disabled = true;
+  setText("status-text", "正在检查更新…");
+  try {
+    updateState = await api.checkUpdate();
+    const lc = updateState && updateState.lastCheck;
+    if (lc && lc.event === "available") {
+      setText("status-text", "发现新版本 " + lc.version + ", 正在下载…");
+    } else if (lc && lc.event === "not-available") {
+      setText("status-text", "已是最新版本");
+    } else if (lc && lc.event === "error") {
+      setText("status-text", "检查更新失败: " + (lc.error || "未知错误"));
+    } else {
+      setText("status-text", "更新检查完成");
+    }
+  } catch (err) {
+    setText("status-text", "检查更新异常: " + (err && err.message));
+  } finally {
+    if (activeCategory === INSTALL_CATEGORY) renderContent();
+  }
 }
 
 async function runElevate(btn) {
@@ -552,6 +626,11 @@ async function refreshInstallState() {
     } catch {
       isAdmin = null;
     }
+    try {
+      updateState = await api.getUpdateStatus();
+    } catch {
+      updateState = null;
+    }
     if (activeCategory === INSTALL_CATEGORY) renderContent();
   } catch (err) {
     setText("status-text", "读取安装状态失败: " + (err && err.message));
@@ -636,6 +715,14 @@ function bootstrap() {
   refreshAikariState();
 
   api.onInstallProgress((p) => setProgress(p.percent, p.step));
+
+  // 订阅更新状态 (下载进度 / 新版本提示)
+  if (typeof api.onUpdateStatus === "function") {
+    api.onUpdateStatus((s) => {
+      updateState = s;
+      if (activeCategory === INSTALL_CATEGORY) renderContent();
+    });
+  }
 }
 
 document.addEventListener("DOMContentLoaded", bootstrap);

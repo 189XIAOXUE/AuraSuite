@@ -122,6 +122,33 @@ export interface HostsStatus {
   writable: boolean;
 }
 
+/** 控制器内部的更新管理通道 */
+export const CONTROLLER_UPDATE = {
+  STATUS: "$as.update.status",
+  CHECK: "$as.update.check",
+  PUSH: "$as.update.push",
+} as const;
+
+/** 更新状态 */
+export interface UpdateStatusInfo {
+  /** 当前版本 */
+  currentVersion: string;
+  /** 更新源地址 */
+  feedUrl: string;
+  /** 是否开发态 */
+  dev: boolean;
+  /** 是否启用 (源已配置且非开发态) */
+  enabled: boolean;
+  /** 最近一次检查结果 */
+  lastCheck?: {
+    event: string;
+    version?: string;
+    percent?: number;
+    error?: string;
+    at: string;
+  };
+}
+
 /** 安装状态 */
 export interface InstallStatus {
   /** 是否已安装 (载荷目录存在) */

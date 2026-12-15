@@ -4,6 +4,7 @@ import {
   CONTROLLER_TO_PAYLOAD,
   CONTROLLER_INSTALL,
   CONTROLLER_AIKARI,
+  CONTROLLER_UPDATE,
   PAYLOAD_TO_CONTROLLER,
   type FeatureManifest,
   type AuditRecord,
@@ -15,6 +16,7 @@ import {
   type ElevateResult,
   type AikariStatusInfo,
   type HostsStatus,
+  type UpdateStatusInfo,
 } from "@aurasuite/shared";
 
 /**
@@ -132,6 +134,27 @@ const api = {
   /** 移除 hosts 行 */
   removeHosts: (): Promise<{ ok: boolean; status: HostsStatus }> =>
     ipcRenderer.invoke(CONTROLLER_AIKARI.HOSTS_REMOVE),
+
+  // -------------------------------------------------------------- 自动更新
+
+  /** 更新状态 */
+  getUpdateStatus: (): Promise<UpdateStatusInfo> =>
+    ipcRenderer.invoke(CONTROLLER_UPDATE.STATUS),
+
+  /** 检查更新 */
+  checkUpdate: (): Promise<UpdateStatusInfo> =>
+    ipcRenderer.invoke(CONTROLLER_UPDATE.CHECK),
+
+  /** 订阅更新状态变化 */
+  onUpdateStatus: (
+    handler: (s: UpdateStatusInfo) => void
+  ): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, data: UpdateStatusInfo) =>
+      handler(data);
+    ipcRenderer.on(CONTROLLER_UPDATE.PUSH, listener);
+    return () =>
+      ipcRenderer.removeListener(CONTROLLER_UPDATE.PUSH, listener);
+  },
 
   /** 订阅安装进度 */
   onInstallProgress: (

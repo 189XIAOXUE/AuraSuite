@@ -3,11 +3,24 @@
 const __AURA_VERSION__ = "v1.0.0";
 
 (() => {
-  if (require.main) return; // 如果只是导入 Aura Version, 不运行闭包逻辑
+  // 上下文判定: 只有在 preload (渲染进程) 里才有 ipcRenderer。
+  //
+  // 原实现用 `if (require.main) return;` 区分, 但 Electron 主进程里
+  // require.main 并不可靠 —— 宿主入口是 mock-host.js 时它是 undefined,
+  // 于是主进程 require 本模块也会执行下面的闭包, 撞上
+  // "Cannot read properties of undefined (reading 'sendSync')"。
+  //
+  // 真实管家 main.js 也会 require("./preload") 取 __AURA_VERSION__,
+  // 所以这里必须按"有没有 ipcRenderer"判定, 不能靠 require.main。
+  let ipcRenderer = null;
+  try {
+    ipcRenderer = require("electron").ipcRenderer;
+  } catch {
+    ipcRenderer = null;
+  }
+  if (!ipcRenderer) return; // 主进程 / 非渲染上下文: 只导出 __AURA_VERSION__
 
-  const auraDir = require("electron").ipcRenderer.sendSync(
-    "$aura.base.getAuraDirSync"
-  );
+  const auraDir = ipcRenderer.sendSync("$aura.base.getAuraDirSync");
 
   // >>> Init Global Vars <<< //
   if (!global.__HUGO_AURA__) {

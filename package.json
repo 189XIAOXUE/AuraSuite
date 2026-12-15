@@ -25,12 +25,15 @@
     "test:payload": "node --test \"packages/payload/test/*.test.js\"",
     "test:installer": "node --test \"tools/installer/test/*.test.js\"",
     "test:controller": "node --test \"packages/controller/test/*.test.js\"",
+    "e2e:channel": "node tools/e2e-channel.js",
+    "e2e:install": "node tools/e2e-install.js",
+    "e2e:mock-host": "node tools/run-mock-host.js",
     "start": "npm run build && electron packages/controller",
-    "pack": "npm run build && electron-builder --win --config electron-builder.config.js",
+    "pack": "CODEBUDDY_SAFE_DELETE_ENABLED=0 electron-builder --win --publish never --config electron-builder.config.js",
     "pack:portable": "npm run build && electron-builder --win portable --config electron-builder.config.js",
     "smoke": "node tools/smoke-controller.js",
-    "e2e:channel": "node tools/e2e-channel.js",
-    "lint": "eslint packages/*/src --ext .ts,.js"
+    "lint": "eslint packages/*/src --ext .ts,.js",
+    "release": "CODEBUDDY_SAFE_DELETE_ENABLED=0 electron-builder --win --publish always --config electron-builder.config.js"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
@@ -38,5 +41,8 @@
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "typescript": "^5.7.2"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

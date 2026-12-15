@@ -6,6 +6,7 @@ import {
   CONTROLLER_TO_PAYLOAD,
   CONTROLLER_INSTALL,
   CONTROLLER_AIKARI,
+  CONTROLLER_UPDATE,
   PAYLOAD_TO_CONTROLLER,
   type TargetStatus,
   type AuraConfig,
@@ -23,6 +24,7 @@ import {
   resolvePayloadDir,
 } from "./installer";
 import { AikariManager, createAikariHandlers } from "./aikari";
+import { UpdateManager } from "./updater";
 
 /**
  * AuraSuite 独立控制器主进程。
@@ -140,6 +142,11 @@ function registerIpc(): void {
       (handler as (arg?: unknown) => unknown)(payload)
     );
   }
+
+  // 自动更新 —— 窗口在 registerIpc 之后才创建, 故用 getter 延迟取
+  const updater = new UpdateManager(() => mainWindow);
+  ipcMain.handle(CONTROLLER_UPDATE.STATUS, async () => updater.getStatus());
+  ipcMain.handle(CONTROLLER_UPDATE.CHECK, async () => updater.check());
 }
 
 function createMainWindow(): BrowserWindow {

@@ -95,6 +95,20 @@ interface AuraHostsStatus {
   writable: boolean;
 }
 
+interface AuraUpdateStatus {
+  currentVersion: string;
+  feedUrl: string;
+  dev: boolean;
+  enabled: boolean;
+  lastCheck?: {
+    event: string;
+    version?: string;
+    percent?: number;
+    error?: string;
+    at: string;
+  };
+}
+
 interface AuraSuiteRendererApi {
   version: string;
   getTargetStatus(): Promise<AuraTargetStatus>;
@@ -122,6 +136,9 @@ interface AuraSuiteRendererApi {
   getHostsStatus(): Promise<AuraHostsStatus>;
   injectHosts(): Promise<{ ok: boolean; status: AuraHostsStatus }>;
   removeHosts(): Promise<{ ok: boolean; status: AuraHostsStatus }>;
+  getUpdateStatus(): Promise<AuraUpdateStatus>;
+  checkUpdate(): Promise<AuraUpdateStatus>;
+  onUpdateStatus(handler: (s: AuraUpdateStatus) => void): () => void;
   onInstallProgress(handler: (p: AuraInstallProgress) => void): () => void;
 }
 
