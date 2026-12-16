@@ -17,6 +17,7 @@ const METHODS = {
   SET_FEATURE: "payload.setFeature",
   GET_STATUS: "payload.getStatus",
   RELOAD_RENDERER: "payload.reloadRenderer",
+  RESTART_APP: "payload.restartApp",
 };
 
 /** @type {PayloadChannel | null} */

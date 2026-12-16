@@ -198,6 +198,7 @@ export const PAYLOAD_METHODS = {
   SET_FEATURE: "payload.setFeature",
   GET_STATUS: "payload.getStatus",
   RELOAD_RENDERER: "payload.reloadRenderer",
+  RESTART_APP: "payload.restartApp",
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -338,11 +339,26 @@ export function createBridgeHandlers(deps: BridgeDeps) {
       return written;
     },
 
-    [CONTROLLER_TO_PAYLOAD.RESTART_TARGET]: async (): Promise<{ ok: boolean }> => {
+    [CONTROLLER_TO_PAYLOAD.RESTART_TARGET]: async (): Promise<{
+      ok: boolean;
+      mode?: "app" | "renderer";
+    }> => {
       if (!deps.channel?.hasPayload) return { ok: false };
       try {
+        // 首选: 整管家应用重启 —— jsRewrite 规则 (密码覆写等) 在启动阶段
+        // 打进 webpack 模块, 必须重启主进程才能生效。载荷侧延迟 500ms 退出
+        // (先把响应写回), 随后 app.relaunch + exit。
+        await deps.channel.request(PAYLOAD_METHODS.RESTART_APP, {});
+        return { ok: true, mode: "app" };
+      } catch (err) {
+        console.warn(
+          "[AuraSuite] 整管家重启失败, 降级为重载渲染进程:",
+          (err as Error).message
+        );
+      }
+      try {
         await deps.channel.request(PAYLOAD_METHODS.RELOAD_RENDERER, {});
-        return { ok: true };
+        return { ok: true, mode: "renderer" };
       } catch (err) {
         console.warn("[AuraSuite] 重启渲染进程失败:", (err as Error).message);
         return { ok: false };

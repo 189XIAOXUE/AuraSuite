@@ -93,8 +93,38 @@ let hostsState = null;
 /** 更新状态 */
 let updateState = null;
 
-function renderSidebar() {
-  const sidebar = $("sidebar");
+/**
+ * 保存成功后, 若 manifest 标记该功能需要重启 (restart: true, 如密码覆写),
+ * 自动整管家重启 —— jsRewrite 规则在启动阶段打进 webpack 模块,
+ * 运行中改配置对已运行进程无效, 重启后才生效。
+ */
+async function autoRestartIfNeeded(feature) {
+  if (!feature || !feature.restart || !targetOnline) return;
+  setText(
+    "status-text",
+    "已保存: " + feature.name + " —— 正在重启希沃管家使配置生效…"
+  );
+  try {
+    const res = await api.restartTarget();
+    if (res && res.ok) {
+      setText(
+        "status-text",
+        "希沃管家重启中 (" +
+          (res.mode === "app" ? "整进程" : "仅界面") +
+          ") —— 稍候自动恢复连接"
+      );
+    } else {
+      setText("status-text", "已保存: " + feature.name + " (管家重启失败, 请手动重启)");
+    }
+  } catch (err) {
+    setText(
+      "status-text",
+      "已保存: " + feature.name + " (管家重启失败: " + (err && err.message) + ")"
+    );
+  }
+}
+
+function renderSidebar() {  const sidebar = $("sidebar");
   if (!sidebar) return;
   sidebar.textContent = "";
 
@@ -183,6 +213,7 @@ function renderFeatureRow(feature) {
       }
       setText("status-text", "已保存: " + feature.name);
       await reloadManifest();
+      await autoRestartIfNeeded(feature);
     });
     wrap.appendChild(input);
     wrap.appendChild(el("span"));
@@ -213,6 +244,7 @@ function renderFeatureRow(feature) {
         }
         setText("status-text", "已保存: " + feature.name);
         await reloadManifest();
+        await autoRestartIfNeeded(feature);
       });
       label.appendChild(input);
       label.appendChild(el("span", "", labels[idx] ?? option));
@@ -237,6 +269,7 @@ function renderFeatureRow(feature) {
         return;
       }
       setText("status-text", "已保存: " + feature.name);
+      await autoRestartIfNeeded(feature);
     };
     input.addEventListener("change", save);
     input.addEventListener("keydown", (e) => {

@@ -325,6 +325,22 @@ const launcher = ({ central, windowName, config }) => {
             safeLog("log", `[HugoAura / Channel] 已重载 ${count} 个渲染进程`);
             return count;
           },
+          [channelModule.METHODS.RESTART_APP]: () => {
+            // 整管家应用重启 —— jsRewrite 规则 (密码覆写等) 是在启动阶段
+            // 打进 webpack 模块的, 运行中改配置不生效, 必须重启进程。
+            // 延迟退出: 先把本方法的响应写回控制器, 再 relaunch。
+            safeLog("log", "[HugoAura / Channel] 收到管家重启请求 (配置生效)");
+            setTimeout(() => {
+              try {
+                const electron = central(1);
+                electron.app.relaunch();
+                electron.app.exit(0);
+              } catch (err) {
+                safeLog("warn", "[HugoAura / Channel] 管家重启失败:", err);
+              }
+            }, 500);
+            return true;
+          },
 
           // ---------------------------------------------------- Aikari 转发
           [AIKARI_METHODS.FORWARD]: async (arg) => {

@@ -89,7 +89,7 @@ const FEATURES = [
     path: "rewrite.vendor/passwordValidation.enabled",
     impl: "js-rewrite",
     module: "jsRewrite/vendor/passwordValidation",
-    restart: false,
+    restart: true,
     reload: true,
   },
   {
@@ -107,7 +107,7 @@ const FEATURES = [
     templates: ["customPassword", "bypass", "none"],
     templateLabels: ["自定义", "任意", "不修改"],
     tip: '使用 "任意" 选项后, 仍需输入至少一位密码才能继续操作',
-    restart: false,
+    restart: true,
     reload: false,
   },
   {
@@ -122,7 +122,7 @@ const FEATURES = [
     requires: ["enableAuthOverride"],
     impl: "js-rewrite",
     module: "jsRewrite/vendor/passwordValidation",
-    restart: false,
+    restart: true,
     reload: false,
   },
   {
@@ -139,7 +139,7 @@ const FEATURES = [
     module: "jsRewrite/vendor/passwordValidation",
     templates: ["hybrid", "qrcode", "password"],
     templateLabels: ["混合", "仅二维码", "仅密码"],
-    restart: false,
+    restart: true,
     reload: false,
   },
 
