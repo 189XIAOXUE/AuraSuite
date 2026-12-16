@@ -33,7 +33,8 @@
     "pack:portable": "npm run build && electron-builder --win portable --config electron-builder.config.js",
     "smoke": "node tools/smoke-controller.js",
     "lint": "eslint packages/*/src --ext .ts,.js",
-    "release": "electron-builder --win --publish always --config electron-builder.config.js"
+    "release": "electron-builder --win --publish always --config electron-builder.config.js",
+    "sync:upstream": "node tools/sync-upstream.js"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
