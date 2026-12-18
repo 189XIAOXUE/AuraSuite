@@ -107,14 +107,21 @@ async function autoRestartIfNeeded(feature) {
   try {
     const res = await api.restartTarget();
     if (res && res.ok) {
+      const label =
+        res.mode === "app"
+          ? "整进程"
+          : res.mode === "process"
+            ? "进程级 (清杀+拉起)"
+            : "仅界面";
       setText(
         "status-text",
-        "希沃管家重启中 (" +
-          (res.mode === "app" ? "整进程" : "仅界面") +
-          ") —— 稍候自动恢复连接"
+        "希沃管家重启中 (" + label + ") —— 稍候自动恢复连接"
       );
     } else {
-      setText("status-text", "已保存: " + feature.name + " (管家重启失败, 请手动重启)");
+      setText(
+        "status-text",
+        "已保存: " + feature.name + " (管家重启失败 —— 请手动重启管家后生效)"
+      );
     }
   } catch (err) {
     setText(

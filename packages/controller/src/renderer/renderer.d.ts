@@ -136,7 +136,7 @@ interface AuraSuiteRendererApi {
   getHostsStatus(): Promise<AuraHostsStatus>;
   injectHosts(): Promise<{ ok: boolean; status: AuraHostsStatus }>;
   removeHosts(): Promise<{ ok: boolean; status: AuraHostsStatus }>;
-  restartTarget(): Promise<{ ok: boolean; mode?: "app" | "renderer" }>;
+  restartTarget(): Promise<{ ok: boolean; mode?: "app" | "process" | "renderer" }>;
   getUpdateStatus(): Promise<AuraUpdateStatus>;
   checkUpdate(): Promise<AuraUpdateStatus>;
   onUpdateStatus(handler: (s: AuraUpdateStatus) => void): () => void;

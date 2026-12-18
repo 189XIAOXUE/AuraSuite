@@ -285,7 +285,28 @@ const launcher = ({ central, windowName, config }) => {
 
             const mgr = global.__HUGO_AURA_CONFIG_MGR__;
             const config = mgr ? mgr.loadConfig() : global.__HUGO_AURA_CONFIG__;
-            manifestEngine.setByPath(config, feature.path, arg.value);
+
+            let value = arg.value;
+            // 密码覆写: 管家校验逻辑是 md5(输入 + salt) === passwordWithSalt,
+            // 入库前必须把控制台来的明文做同样散列 (与上游 UI 行为一致)。
+            if (
+              feature.path ===
+              "rewrite.vendor/passwordValidation.customPassword.passwordWithSalt"
+            ) {
+              const crypto = require("node:crypto");
+              const salt =
+                config?.rewrite?.["vendor/passwordValidation"]?.customPassword
+                  ?.salt ?? "aura";
+              value = crypto
+                .createHash("md5")
+                .update(String(value) + salt)
+                .digest("hex");
+              safeLog(
+                "log",
+                "[HugoAura / Channel] 自定义密码已散列入库 (md5+salt)"
+              );
+            }
+            manifestEngine.setByPath(config, feature.path, value);
 
             if (mgr) {
               mgr.writeConfig(config);

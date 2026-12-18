@@ -211,6 +211,12 @@ export interface BridgeDeps {
   auraDir: string;
   version: string;
   defaultConfig: AuraConfig;
+  /** 载荷不可用时的进程级重启兜底 (清杀+恢复服务+拉起) */
+  restartTargetProcess?: () => Promise<{
+    ok: boolean;
+    stoppedServices: string[];
+    remaining: string[];
+  }>;
   /**
    * 目标本机探测 (管家进程/载荷落盘状态) —— 与载荷通道无关,
    * 顶栏状态不再依赖"载荷已连入"才显示运行/注入。
@@ -341,28 +347,46 @@ export function createBridgeHandlers(deps: BridgeDeps) {
 
     [CONTROLLER_TO_PAYLOAD.RESTART_TARGET]: async (): Promise<{
       ok: boolean;
-      mode?: "app" | "renderer";
+      mode?: "app" | "process" | "renderer";
     }> => {
-      if (!deps.channel?.hasPayload) return { ok: false };
-      try {
-        // 首选: 整管家应用重启 —— jsRewrite 规则 (密码覆写等) 在启动阶段
-        // 打进 webpack 模块, 必须重启主进程才能生效。载荷侧延迟 500ms 退出
-        // (先把响应写回), 随后 app.relaunch + exit。
-        await deps.channel.request(PAYLOAD_METHODS.RESTART_APP, {});
-        return { ok: true, mode: "app" };
-      } catch (err) {
-        console.warn(
-          "[AuraSuite] 整管家重启失败, 降级为重载渲染进程:",
-          (err as Error).message
-        );
+      // 1) 载荷在线 → 载荷内部优雅重启 (app.relaunch, 配置必生效)
+      if (deps.channel?.hasPayload) {
+        try {
+          await deps.channel.request(PAYLOAD_METHODS.RESTART_APP, {});
+          return { ok: true, mode: "app" };
+        } catch (err) {
+          console.warn(
+            "[AuraSuite] 载荷重启失败, 降级为进程级重启:",
+            (err as Error).message
+          );
+        }
       }
-      try {
-        await deps.channel.request(PAYLOAD_METHODS.RELOAD_RENDERER, {});
-        return { ok: true, mode: "renderer" };
-      } catch (err) {
-        console.warn("[AuraSuite] 重启渲染进程失败:", (err as Error).message);
-        return { ok: false };
+      // 2) 载荷不在/重启失败 → 控制器本地清杀+恢复服务+拉起
+      if (deps.restartTargetProcess) {
+        try {
+          const r = await deps.restartTargetProcess();
+          if (r.ok) return { ok: true, mode: "process" };
+          console.warn(
+            "[AuraSuite] 进程级重启未完成, 残留:",
+            r.remaining.join(", ") || "(拉起失败)"
+          );
+        } catch (err) {
+          console.warn(
+            "[AuraSuite] 进程级重启失败:",
+            (err as Error).message
+          );
+        }
       }
+      // 3) 最后兜底: 重载渲染进程 (可能不生效, 但聊胜于无)
+      if (deps.channel?.hasPayload) {
+        try {
+          await deps.channel.request(PAYLOAD_METHODS.RELOAD_RENDERER, {});
+          return { ok: true, mode: "renderer" };
+        } catch (err) {
+          console.warn("[AuraSuite] 重启渲染进程失败:", (err as Error).message);
+        }
+      }
+      return { ok: false };
     },
 
     [CONTROLLER_TO_PAYLOAD.GET_AUDIT_LOG]: async (

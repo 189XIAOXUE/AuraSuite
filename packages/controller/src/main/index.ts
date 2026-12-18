@@ -126,6 +126,7 @@ function registerIpc(): void {
         payloadPresent: st.payloadPresent,
       };
     },
+    restartTargetProcess: async () => installManager.restartTarget(),
   });
 
   for (const [channelName, handler] of Object.entries(handlers)) {

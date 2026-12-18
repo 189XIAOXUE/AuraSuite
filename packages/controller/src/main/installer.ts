@@ -52,6 +52,19 @@ interface InstallerModule {
   InstallError: new (message: string, exitCode?: number) => Error & {
     exitCode?: number;
   };
+  shutdownSeewo(options?: {
+    rounds?: number;
+    waitMs?: number;
+  }): Promise<{
+    stoppedServices: string[];
+    killedProcesses: number;
+    remaining: string[];
+  }>;
+  startServices(names: string[]): Promise<number>;
+  launchSeewo(
+    assistantDir: string,
+    waitMs?: number
+  ): Promise<{ path: string; desc: string } | null>;
 }
 
 interface TargetLayout {
@@ -73,12 +86,16 @@ const installerModule = ((): InstallerModule => {
     try {
       const detect = dynamicRequire(path.join(dir, "detect.js"));
       const install = dynamicRequire(path.join(dir, "install.js"));
+      const process = dynamicRequire(path.join(dir, "process.js"));
       return {
         detectTarget: detect.detectTarget,
         install: install.install,
         uninstall: install.uninstall,
         checkStatus: install.checkStatus,
         InstallError: install.InstallError,
+        shutdownSeewo: process.shutdownSeewo,
+        startServices: process.startServices,
+        launchSeewo: process.launchSeewo,
       };
     } catch (err) {
       lastError = err;
@@ -146,6 +163,44 @@ export class InstallManager {
   /** 探测目标 */
   detect(): TargetLayout | null {
     return installerModule.detectTarget(this.detectRoot);
+  }
+
+  /**
+   * 进程级重启希沃管家 (清杀 → 恢复服务 → 拉起)。
+   *
+   * 载荷通道重启 (payload.restartApp) 不可用时的兜底, 也是
+   * "管家进程卡死、载荷响应不了" 场景的唯一出路。
+   */
+  async restartTarget(): Promise<{
+    ok: boolean;
+    stoppedServices: string[];
+    remaining: string[];
+  }> {
+    const target = this.detect();
+    if (!target) {
+      return { ok: false, stoppedServices: [], remaining: ["未找到管家目录"] };
+    }
+    this.onProgress?.({ percent: 10, step: "结束希沃管家进程" });
+    const shutdown = await installerModule.shutdownSeewo();
+    if (shutdown.remaining.length > 0) {
+      return {
+        ok: false,
+        stoppedServices: shutdown.stoppedServices,
+        remaining: shutdown.remaining,
+      };
+    }
+    this.onProgress?.({ percent: 50, step: "恢复希沃服务" });
+    if (shutdown.stoppedServices.length > 0) {
+      await installerModule.startServices(shutdown.stoppedServices);
+    }
+    this.onProgress?.({ percent: 80, step: "启动希沃管家" });
+    const launched = await installerModule.launchSeewo(target.assistantDir);
+    this.onProgress?.({ percent: 100, step: launched ? "重启完成" : "管家已结束 (自动拉起失败, 请手动启动)" });
+    return {
+      ok: Boolean(launched),
+      stoppedServices: shutdown.stoppedServices,
+      remaining: launched ? [] : ["管家进程未能自动拉起"],
+    };
   }
 
   /** 查询安装状态 */

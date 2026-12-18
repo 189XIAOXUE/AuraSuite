@@ -1,6 +1,6 @@
 {
   "name": "@aurasuite/controller",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "private": true,
   "description": "AuraSuite 独立控制器 —— 自有主进程与控制台窗口",
   "license": "GPL-3.0-or-later",
