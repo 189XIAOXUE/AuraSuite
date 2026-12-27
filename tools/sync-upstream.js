@@ -40,11 +40,13 @@ const LOCAL_PREFIX = "aura/";
 /**
  * 本地深度定制文件 —— 永不自动覆盖。
  * 上游改了这些文件时只警告, 由人工决定怎么合并。
+ *
+ * 注: configManager.js 曾因 getEnv 大小写补丁列入保护, 上游 4f1778d 起改用
+ * 独立 utils/dpapi 模块、不再直读 process.env, 补丁已无必要, 解除保护。
  */
 const PROTECTED = new Set([
-  // AuraSuite 接线: Aikari 服务状态 + env 大小写无关读取 (测试环境适配)
+  // AuraSuite 接线: Aikari 服务状态
   "src/aura/init/main/ipcModules/aikariIpcHandler.js",
-  "src/aura/init/shared/configManager.js",
 ]);
 
 /**
@@ -63,10 +65,11 @@ const PATCHERS = new Map([
 
 function sh(cmd, args, opts = {}) {
   return execFileSync(cmd, args, {
-    encoding: "utf8",
+    encoding: "encoding" in opts ? opts.encoding : "utf8",
     cwd: opts.cwd || ROOT,
     stdio: opts.inherit ? "inherit" : ["ignore", "pipe", "pipe"],
     shell: false,
+    maxBuffer: 64 * 1024 * 1024,
   });
 }
 
@@ -126,6 +129,26 @@ function loadState() {
 
 function saveState(state) {
   fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2) + "\n");
+}
+
+/** git blob 是否存在 (origin/dev:路径) */
+function blobExists(rel) {
+  try {
+    git(["cat-file", "-e", `origin/dev:${rel}`]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 读取 origin/dev 里的文件内容 (Buffer, 二进制安全)。
+ *
+ * 之所以不拷工作树: src 仓库工作树可能停在旧提交, 直接读盘会拷到旧代码。
+ * 统一从 git 对象库读, 与 lastSync..head 的 diff 严格一致。
+ */
+function readBlob(rel) {
+  return git(["show", `origin/dev:${rel}`], { encoding: undefined });
 }
 
 // ---------------------------------------------------------------- 主流程
@@ -194,7 +217,7 @@ async function main() {
       }
       const src = path.join(UPSTREAM_REPO, rel);
       const dst = path.join(PAYLOAD_AURA, rel.slice(UPSTREAM_PREFIX.length));
-      if (!fs.existsSync(src)) {
+      if (!blobExists(rel)) {
         // 上游删除了该文件 → 同步删除
         if (fs.existsSync(dst)) {
           fs.unlinkSync(dst);
@@ -203,13 +226,16 @@ async function main() {
         continue;
       }
       fs.mkdirSync(path.dirname(dst), { recursive: true });
-      let content = fs.readFileSync(src, "utf8");
       const patcher = PATCHERS.get(rel);
       if (patcher) {
-        content = patcher(content);
+        // 文本 + 有本地补丁: utf8 读入打补丁后写回
+        const content = patcher(readBlob(rel).toString("utf8"));
+        fs.writeFileSync(dst, content, "utf8");
         patched.push(rel);
+      } else {
+        // 二进制安全: Buffer 直写 (png 字体等资源文件也照拷)
+        fs.writeFileSync(dst, readBlob(rel));
       }
-      fs.writeFileSync(dst, content);
       copied.push(rel);
       log(`同步 ${path.relative(ROOT, dst)}`);
     }

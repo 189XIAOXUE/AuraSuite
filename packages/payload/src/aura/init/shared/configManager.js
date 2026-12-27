@@ -4,40 +4,9 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const crypto = require("crypto");
-const childProc = require("child_process");
 
 const RegistryManagerClass = require("./registryManager");
 const registryManager = new RegistryManagerClass();
-
-/**
- * 大小写无关地读取环境变量。
- *
- * Windows 上 `process.env` 原生大小写不敏感, 但一旦被展开成普通对象
- * (测试 vm sandbox 的 `{ ...process.env }`、部分打包器/序列化场景),
- * 键名就按原样保留 —— 而系统环境块里的键名不保证是 `SystemRoot`,
- * 可能是 `SYSTEMROOT`。此时 `process.env.SystemRoot` 直接返回 undefined,
- * 会让本模块误判 "DPAPI 不可用"。故统一走这里查找。
- *
- * @param {string} name
- * @returns {string | undefined}
- */
-const getEnv = (name) => {
-  const env = process.env;
-  if (!env) return undefined;
-
-  const direct = env[name];
-  if (direct !== undefined && direct !== "") return direct;
-
-  const lower = name.toLowerCase();
-  for (const key of Object.keys(env)) {
-    if (key.toLowerCase() === lower) {
-      const value = env[key];
-      if (value !== undefined && value !== "") return value;
-    }
-  }
-
-  return undefined;
-};
 
 // Constants
 
@@ -54,75 +23,7 @@ const CRYPTO_SETTINGS_AES = {
 const LMAK_SETTINGS_BASE = "EncSettings\\LMAK";
 const LMAK_DPAPI_PREFIX = "dpapi:v2:";
 
-// CurrentUser DPAPI works in both main and renderer processes, including startup.
-// Send credentials over stdin, never interpolate them into command arguments.
-const getDpapiCommand = (protect) => {
-  const systemRoot = getEnv("SystemRoot");
-  if (process.platform !== "win32" || !systemRoot) {
-    throw new Error("Windows DPAPI is required for credential storage");
-  }
-  const script = [
-    "$ErrorActionPreference = 'Stop'",
-    "Add-Type -AssemblyName System.Security",
-    "$data = [Convert]::FromBase64String([Console]::In.ReadToEnd())",
-    `$result = [Security.Cryptography.ProtectedData]::${protect ? "Protect" : "Unprotect"}($data, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)`,
-    "[Console]::Out.Write([Convert]::ToBase64String($result))",
-  ].join("; ");
-  return {
-    file: path.join(
-      systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"
-    ),
-    args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
-  };
-};
-
-const parseDpapiOutput = (output) => {
-  const encoded = output.trim();
-  if (!encoded || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
-    throw new Error("Invalid DPAPI response");
-  }
-  return Buffer.from(encoded, "base64");
-};
-
-const runDpapiSync = (data, protect) => {
-  const { file, args } = getDpapiCommand(protect);
-  try {
-    return parseDpapiOutput(
-      childProc.execFileSync(file, args, {
-        input: data.toString("base64"),
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: 15000,
-        maxBuffer: 1024 * 1024,
-        stdio: ["pipe", "pipe", "pipe"],
-      })
-    );
-  } catch {
-    throw new Error("DPAPI credential operation failed");
-  }
-};
-
-const runDpapi = (data, protect) => {
-  const { file, args } = getDpapiCommand(protect);
-  return new Promise((resolve, reject) => {
-    const child = childProc.execFile(
-      file, args,
-      { encoding: "utf8", windowsHide: true, timeout: 15000, maxBuffer: 1024 * 1024 },
-      (error, stdout) => {
-        if (error) return reject(new Error("DPAPI credential operation failed"));
-        try {
-          resolve(parseDpapiOutput(stdout));
-        } catch (err) {
-          reject(err);
-        }
-      }
-    );
-    child.stdin.on("error", () => {
-      reject(new Error("DPAPI credential input failed"));
-    });
-    child.stdin.end(data.toString("base64"));
-  });
-};
+const { runDpapi, runDpapiSync, parseDpapiOutput } = require("../../utils/dpapi");
 
 const deriveLegacyLmakKey = (mac, salt) =>
   crypto.scryptSync(mac, salt, CRYPTO_SETTINGS_AES.keyLength);

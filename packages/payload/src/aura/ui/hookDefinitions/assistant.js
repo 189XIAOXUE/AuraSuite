@@ -5,10 +5,9 @@
  */
 const def = {
   targets: {
-    // AuraSuite: 上游 UI 入口 (标题栏 Aura 图标 / 配置面板) 全部停用 ——
-    // 功能控制只走 AuraSuite 控制台 (controller), 管家界面不留任何上游入口。
     "Aura.UI.Assistant.HeaderEntry": {
       active: false,
+      early: true,
       pageURI: "ui/pages/headerIcon/headerIcon.html",
       pageScript: "ui/pages/headerIcon/headerIcon.js",
       pageSelector: [
@@ -92,6 +91,8 @@ const def = {
     "ui/bootstrap/bootstrap.min.css",
   ],
   globalJS: [
+    "ui/js/pageGlobal/accountSwitcher.js",
+    "ui/js/pageGlobal/primaryAccountDisplay.js",
     "ui/js/global.js",
     "ui/js/aikariListener.js",
     "ui/bootstrap/bootstrap.bundle.min.js",

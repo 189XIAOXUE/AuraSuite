@@ -45,6 +45,8 @@ const LOADERS = {
     require("../src/aura/init/main/ipcModules/auditIpcHandler"),
   "auraUpdateIpcHandler.js": () =>
     require("../src/aura/init/main/ipcModules/auraUpdateIpcHandler"),
+  "loginHistoryIpcHandler.js": () =>
+    require("../src/aura/init/main/ipcModules/loginHistoryIpcHandler"),
 };
 
 /** 在 node_modules 下放置极简 electron 桩 (幂等) */

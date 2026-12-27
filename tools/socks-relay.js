@@ -11,6 +11,12 @@
 const net = require("node:net");
 const dns = require("node:dns");
 
+// 中继一旦崩掉, 正在进行的 git 推送/同步就要重来 —— 任何单连接异常
+// 都只记日志, 不允许击穿进程。
+process.on("uncaughtException", (err) => {
+  console.warn(`[relay] 已拦截未捕获异常: ${err.message}`);
+});
+
 const PORT = Number(process.argv[2]) || 1080;
 
 /** github.com 候选 IP (按当前实测可用度排序, 随时更新) */

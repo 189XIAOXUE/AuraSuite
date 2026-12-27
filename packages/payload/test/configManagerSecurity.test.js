@@ -28,6 +28,25 @@ function harness(values = {}, child = childProcess, platform = process.platform)
     }
     async createOrUpdateRegKey(...args) { return this.createOrUpdateRegKeySync(...args); }
   }
+  // 上游 4f1778d 起 DPAPI 逻辑抽到 utils/dpapi, 在沙箱里加载真源码并把
+  // 受控 child_process 注进去 —— 原有 "截获 execFile 参数/计数" 的用例语义不变
+  const dpapiSource = fs.readFileSync(
+    path.join(__dirname, "../src/aura/utils/dpapi.js"), "utf8"
+  );
+  const dpapiContext = {
+    module: { exports: {} }, Buffer,
+    // env 直接引用真实 process.env (保留 Windows 大小写不敏感代理),
+    // 展开成普通对象后 SystemRoot 键大小写不保真会让 DPAPI 探测误判
+    process: { ...process, platform: "win32", env: process.env },
+    console,
+    require(name) {
+      if (name === "path") return path;
+      if (name === "child_process") return child;
+      return require(name);
+    },
+  };
+  dpapiContext.global = dpapiContext;
+  vm.runInNewContext(dpapiSource, dpapiContext, { filename: "dpapi.js" });
   const context = {
     module: { exports: {} }, Buffer,
     process: { ...process, platform, env: { ...process.env } },
@@ -35,6 +54,7 @@ function harness(values = {}, child = childProcess, platform = process.platform)
     require(name) {
       if (name === "./registryManager") return Registry;
       if (name === "child_process") return child;
+      if (name === "../../utils/dpapi") return dpapiContext.module.exports;
       return require(name);
     },
   };

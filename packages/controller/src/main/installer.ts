@@ -183,6 +183,14 @@ export class InstallManager {
     this.onProgress?.({ percent: 10, step: "结束希沃管家进程" });
     const shutdown = await installerModule.shutdownSeewo();
     if (shutdown.remaining.length > 0) {
+      // 即使有残留进程也要先把已停的服务拉回来, 别让系统留下残局
+      if (shutdown.stoppedServices.length > 0) {
+        try {
+          await installerModule.startServices(shutdown.stoppedServices);
+        } catch (err) {
+          console.warn("[AuraSuite] 恢复服务失败:", (err as Error).message);
+        }
+      }
       return {
         ok: false,
         stoppedServices: shutdown.stoppedServices,

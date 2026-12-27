@@ -87,6 +87,10 @@
     "fakeScreenSaverState": true,
     "disableWindowTopmost": false,
     "keepLoginOnLock": false,
+    "loginEnhancement": false,
+    "liquidUnlockDock": false,
+    "multiAccountSso": false,
+    "autoLoginOnStartup": false,
     "disableUpdate": false,
     "cloudUpdateIntercept": {
       "enabled": false,

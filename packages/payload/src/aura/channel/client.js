@@ -91,6 +91,9 @@ class PayloadChannel {
     socket.on("connect", () => {
       this.connected = true;
       this.buffer = Buffer.alloc(0);
+      // 连接成功即重置退避计数 —— 下次断线从 1s 重新起步,
+      // 且重连次数配额重新计算, 避免长期运行后额度被旧失败耗尽。
+      this.retryAttempts = 0;
       console.log(`[AuraSuite / Channel] connected to controller at ${this.host}:${this.port}`);
       // 握手: 告诉控制器自己是谁
       this.notify("hello", { role: "payload", pid: process.pid, version: getPayloadVersion() });
@@ -119,23 +122,24 @@ class PayloadChannel {
     });
   }
 
-  /** 断线重连退避: 1s → 2s → 4s → 8s (上限 15s) */
+  /**
+   * 断线重连退避: 1s → 2s → 4s → 8s → 15s (上限),
+   * 超过 MAX_RECONNECT_ATTEMPTS 后转入慢速保活重连 (60s 一次, 不放弃) ——
+   * 控制器可能只是晚启动, 彻底停止重连会让用户误以为注入失效。
+   */
   scheduleReconnect() {
     if (this.retryTimer) return;
     const attempt = Math.min(this.retryAttempts ?? 0, 4);
-    const delay = Math.min(15000, 1000 * 2 ** attempt);
+    const slow = (this.retryAttempts ?? 0) > MAX_RECONNECT_ATTEMPTS;
+    const delay = slow ? 60000 : Math.min(15000, 1000 * 2 ** attempt);
     this.retryAttempts = (this.retryAttempts ?? 0) + 1;
+    if (slow && (this.retryAttempts ?? 0) % 10 === 0) {
+      console.warn(
+        `[AuraSuite / Channel] 控制器长时间未上线, 降为 60s 慢速重连 (已重试 ${this.retryAttempts} 次)`
+      );
+    }
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      // 退避到上限后不再无限重连 —— 控制器可能长时间未运行,
-      // 无休止的连接尝试会持续占用 fd 与 CPU。
-      if ((this.retryAttempts ?? 0) > MAX_RECONNECT_ATTEMPTS) {
-        console.warn(
-          `[AuraSuite / Channel] 重连次数超过 ${MAX_RECONNECT_ATTEMPTS}, 停止自动重连`
-        );
-        this.shouldReconnect = false;
-        return;
-      }
       this.connect();
     }, delay);
     this.retryTimer.unref?.();

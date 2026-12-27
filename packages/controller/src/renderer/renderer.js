@@ -31,7 +31,12 @@ function el(tag, className, text) {
 // 目标状态
 // ---------------------------------------------------------------------------
 
+/** 探测防重入守卫 —— tasklist/通道慢时 5s 定时器会叠层, 反而拖慢响应 */
+let probingTarget = false;
+
 async function probeTarget() {
+  if (probingTarget) return;
+  probingTarget = true;
   try {
     const status = await api.getTargetStatus();
     const online = Boolean(status.injected);
@@ -58,6 +63,8 @@ async function probeTarget() {
     setText("target-status", "状态探测失败: " + (err && err.message));
     const targetEl = document.getElementById("target-status");
     if (targetEl) targetEl.classList.remove("online", "offline");
+  } finally {
+    probingTarget = false;
   }
 }
 

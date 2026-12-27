@@ -325,7 +325,7 @@ const uxAndAppearanceSettings = [
   },
   {
     id: 4,
-    categoryName: "锁屏背景",
+    categoryName: "锁屏样式",
     child: [
       {
         index: 0,
@@ -406,54 +406,21 @@ const uxAndAppearanceSettings = [
           return { valid: true };
         },
       },
-    ],
-  },
-  {
-    id: 5,
-    categoryName: "登录",
-    child: [
       {
-        index: 0,
-        id: "keepLoginEntry",
+        index: 2,
+        id: "liquidUnlockDock",
         type: "switch",
-        name: "保留登录入口",
-        description:
-          "启用后, 即使定制配置隐藏登录或设备尚未绑定学校, 仍显示管家原有登录入口",
+        name: "液态玻璃解锁 Dock 栏",
+        description: "使用 LiquidTabbar 显示锁屏底部的解锁方式，支持点击与按住拖动切换",
         restart: true,
         reload: false,
         associateVal: [],
         auraIf: () => true,
         defaultValue: false,
-        valueGetter: () => {
-          return global.__HUGO_AURA_CONFIG__.networkRewrite[
-            "appearance/keepLoginEntry"
-          ].enabled;
-        },
+        valueGetter: () => global.__HUGO_AURA_CONFIG__.auraSettings.liquidUnlockDock === true,
         callbackFn: (newVal) => {
           if (typeof newVal !== "boolean") return;
-          global.__HUGO_AURA_CONFIG__.networkRewrite[
-            "appearance/keepLoginEntry"
-          ].enabled = newVal;
-        },
-      },
-      {
-        index: 1,
-        id: "keepLoginOnLock",
-        type: "switch",
-        name: "保留单点登录，仅手动退出",
-        description:
-          "开启后拦截管家的自动注销、锁屏注销和下发的注销消息，仅允许页面手动退出。云端或独立服务使令牌失效时仍需重新登录",
-        restart: false,
-        reload: false,
-        associateVal: [],
-        auraIf: () => true,
-        defaultValue: false,
-        valueGetter: () => {
-          return global.__HUGO_AURA_CONFIG__.auraSettings.keepLoginOnLock;
-        },
-        callbackFn: (newVal) => {
-          if (typeof newVal !== "boolean") return;
-          global.__HUGO_AURA_CONFIG__.auraSettings.keepLoginOnLock = newVal;
+          global.__HUGO_AURA_CONFIG__.auraSettings.liquidUnlockDock = newVal;
         },
       },
     ],
